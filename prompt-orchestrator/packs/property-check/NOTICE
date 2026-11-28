@@ -1,0 +1,97 @@
+property-check pack for prompt-orchestrator
+
+Upstream: https://github.com/DeadInternetStudios/100x-engineer-skill
+Commit: 007fe8e2c6ff607ece8f232a4ec8cd907c68d180
+License: MIT, Copyright (c) 2026 Dead Internet Studios.
+LICENSE in this folder, and in skills/property-check/, holds the upstream MIT
+text unchanged.
+
+Vetting
+  Third-party vetting report of 2026-11-28 (items 2 and 3 adopted, items 1
+  and 4 to 8 rejected). The leader approved the import and the edits below.
+
+Imported files
+  1. skills/property-check/scripts/property-checker.mjs
+     From skills/100x/assets/property-checker.mjs at the commit above.
+     Verbatim, byte for byte.
+     SHA-256 9516b0e4aec2a4c2deda55c49b5d1a19c5d47502ea039d0799a155a3e11a6210
+
+  2. skills/property-check/references/properties.md
+     From skills/100x/references/properties.md at the commit above.
+     Upstream SHA-256 4fcd77331e2ef5d038661571f99a59107b676378f1fa21cec5ba84bc4dbe087a
+     Verbatim except for the changes listed below.
+
+Written for the pack
+  skills/property-check/SKILL.md is new. The upstream project has no
+  SKILL.md for this procedure, so the front matter sets upstream-type:
+  document and points at the upstream properties.md.
+
+Changes to references/properties.md (2026-11-28)
+  The upstream text drives a ledger through the `100x verify` subcommands of
+  the 100x command line tool. This pack ships no such tool. The leader
+  approved replacing those spans with a hand-kept ledger note that keeps the
+  red-first rule, and making the procedure opt-in. Line numbers are those of
+  the upstream file.
+
+  E1. Line 3, second sentence. Was "Used when the one thing that must not
+      break has logic in it, and whenever 100x is about to build or change
+      code that no rule covers." Now "Used when the user asks for property
+      checks on code that carries logic." Reason: opt-in edit.
+
+  E2. Line 9, the whole paragraph (default-on checks, `100x config set
+      verify.enabled false`, the `100x-mockup` span). Now the procedure runs
+      when the user asks for it. When the user has not asked and the code
+      carries logic, the agent names the procedure in one line and continues.
+      Reason: opt-in edit and the approved `100x-mockup` span.
+
+  E3. Lines 11 to 15 (the three bullets and the waiver paragraph). Removed
+      spans: `100x verify cover`, `100x verify gaps`, `100x verify status`,
+      `100x verify waive`, and the link to must-not-break.md. Replaced by the
+      "prompt-orchestrator note" block. The block names the ledger columns,
+      the stale test with `git diff <commit> -- <covers>`, the `waived` row
+      and the red-first rule. Reason: approved CLI and must-not-break spans.
+
+  E4. Line 40, procedure step 6 "Record it". Removed spans: `100x verify
+      add`, `100x verify run`, and the `| tee .100x/must-not-break/...`
+      sentence. Now the step adds one row per property by hand and runs the
+      row's command once. The sentence "Copy the checker into the project
+      (for example `verify/check.mjs`) so the command is cheap and the ledger
+      lives with the code." is unchanged. Reason: approved CLI span.
+
+  E5. Line 62, second sentence. "a hash of the code it covers, so drift is
+      found by the machine" now reads "the commit of the code it covers, so
+      `git diff` finds drift". Reason: the hash came from the removed tool.
+
+  E6. Line 64. Removed spans: `100x verify status`, "Run it in CI" and the
+      `100x finish` sentence. Now each row has one of the five statuses, and
+      a run with a property that is not holding is reported as not verified.
+      Reason: approved CLI span.
+
+  E7. Line 65, last sentence. Removed span: `100x verify sync`. Now the agent
+      writes the current commit into the row and logs a note in
+      verify/history.tsv. The rest of the bullet is unchanged. Reason:
+      approved CLI span.
+
+  E8. Line 67. Removed span: `100x verify amend`. Now the agent writes the new
+      sentence into the row and logs the old wording with its evidence. The
+      sentence "A property is never edited in place to get green." is
+      unchanged. Reason: approved CLI span.
+
+  E9. Line 68. Removed span: `100x verify retire`. Now the agent removes the
+      row and logs the reason. Reason: approved CLI span.
+
+  E10. Line 69. "does not move the hash. Only `sync` does" now reads "does
+      not move the commit in the row. Only the upkeep pass under **Stale**
+      does". Reason: follows from E7.
+
+  E11. Line 70. Removed spans: `100x verify run` and the `100x finish`
+      sentence. Kept the warning that a ledger command is a shell command and
+      that a foreign ledger is read before its commands run. Reason: approved
+      CLI span.
+
+  E12. Line 74. "the must-not-break summary" now reads "the report". Reason:
+      the must-not-break stage belongs to the removed tool.
+
+  Unchanged on purpose: procedure steps 1 to 5 and 7, the six-property table,
+  the tool ladder (including its `assets/` paths), "Blocks and the system"
+  and "What a pass means". SKILL.md maps the `assets/` paths to this pack.

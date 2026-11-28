@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "property-check",
+  "label": "Property check",
+  "description": "Six-property procedure and a dependency-free explicit-state model checker for logic-heavy code, run on the user's request.",
+  "kind": "skills",
+  "license": "MIT",
+  "upstream": "https://github.com/DeadInternetStudios/100x-engineer-skill",
+  "upstream_commit": "007fe8e2c6ff607ece8f232a4ec8cd907c68d180",
+  "vetting": {"status": "passed", "vetted": "2026-11-28"},
+  "sets": [
+    {
+      "id": "property-check",
+      "label": "Property check",
+      "description": "The property-check skill with the procedure reference and the checker template.",
+      "skills": ["property-check"]
+    }
+  ]
+}

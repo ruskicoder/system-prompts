@@ -22,7 +22,7 @@ PO_HARNESS_PY_MAJOR=3
 PO_HARNESS_PY_MINOR=11
 PO_HARNESS_DEFAULT=1
 PO_HARNESS_OPTIONS='subagent-model statusline hooks legacy-move'
-PO_PACKS='artex-defense claude-red-offense cyber-skills logo-design playwright-cli procable rea reverse-skill'
+PO_PACKS='artex-defense claude-red-offense cyber-skills logo-design playwright-cli procable property-check rea reverse-skill'
 
 # shellcheck disable=SC2034  # the L_* locations are read through po_expand
 po_init_locations() {
@@ -240,6 +240,12 @@ po_pack_get() {
         'procable:license') printf '%s' 'Apache-2.0' ;;
         'procable:payload') printf '%s' '' ;;
         'procable:sets') printf '%s' 'procable' ;;
+        'property-check:label') printf '%s' 'Property check' ;;
+        'property-check:description') printf '%s' 'Six-property procedure and a dependency-free explicit-state model checker for logic-heavy code, run on the user'\''s request.' ;;
+        'property-check:kind') printf '%s' 'skills' ;;
+        'property-check:license') printf '%s' 'MIT' ;;
+        'property-check:payload') printf '%s' '' ;;
+        'property-check:sets') printf '%s' 'property-check' ;;
         'rea:label') printf '%s' 'rea' ;;
         'rea:description') printf '%s' 'Reverse engineering MCP server rea-agents 6.10.1 in a private npm prefix, registered with each selected client, plus its bundled skill.' ;;
         'rea:kind') printf '%s' 'skills' ;;
@@ -442,6 +448,11 @@ po_set_get() {
         'procable:procable:count') printf '%s' '1' ;;
         'procable:procable:skills') printf '%s' 'procable' ;;
         'procable:procable:requires') printf '%s' '' ;;
+        'property-check:property-check:label') printf '%s' 'Property check' ;;
+        'property-check:property-check:description') printf '%s' 'The property-check skill with the procedure reference and the checker template.' ;;
+        'property-check:property-check:count') printf '%s' '1' ;;
+        'property-check:property-check:skills') printf '%s' 'property-check' ;;
+        'property-check:property-check:requires') printf '%s' '' ;;
         'rea:rea:label') printf '%s' 'rea MCP server' ;;
         'rea:rea:description') printf '%s' 'The rea MCP server for Claude Code, Codex, Cursor, Gemini CLI and OpenCode, and the skill reverse-engineer-anything.' ;;
         'rea:rea:count') printf '%s' '1' ;;

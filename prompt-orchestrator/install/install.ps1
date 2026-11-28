@@ -1775,6 +1775,29 @@ $PO_Data = [ordered]@{
             'mcp' = $null
         },
         [ordered]@{
+            'id' = 'property-check'
+            'label' = 'Property check'
+            'description' = 'Six-property procedure and a dependency-free explicit-state model checker for logic-heavy code, run on the user''s request.'
+            'kind' = 'skills'
+            'license' = 'MIT'
+            'upstream' = 'https://github.com/DeadInternetStudios/100x-engineer-skill'
+            'payload' = ''
+            'sets' = @(
+                [ordered]@{
+                    'id' = 'property-check'
+                    'label' = 'Property check'
+                    'description' = 'The property-check skill with the procedure reference and the checker template.'
+                    'skills' = @(
+                        'property-check'
+                    )
+                    'count' = 1
+                }
+            )
+            'release' = $null
+            'npm' = $null
+            'mcp' = $null
+        },
+        [ordered]@{
             'id' = 'rea'
             'label' = 'rea'
             'description' = 'Reverse engineering MCP server rea-agents 6.10.1 in a private npm prefix, registered with each selected client, plus its bundled skill.'
