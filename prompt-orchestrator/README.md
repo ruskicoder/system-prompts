@@ -74,7 +74,7 @@ python3 skills/validate_skills.py
 | `docs/` | This repository's own documentation, maintained with the `docs-scaffold` skill (embedded layout). Start at `docs/README.md` |
 | `ignore/` | Git-ignored, local only: session journals and health reports written by `docs-scaffold` |
 | `install/` | `spec.json` (the installer spec) and the generated installers `install.sh`, `install.ps1` and `install.cmd`, with menu and command line, for global and project installs |
-| `packs/` | Opt-in packs (pack format v1): `claude-red-offense`, `logo-design`, `procable`. The default install skips them |
+| `packs/` | Opt-in packs (pack format v1), listed in the Packs section. The default install skips them |
 | `tools/generate_installers.py`, `tools/installer/` | The installer generator and the bash and PowerShell runtime it embeds |
 | `tools/validate_packs.py` | The pack format validator |
 | `harness/` | Optional layer: tiered agents, plan profiles (Claude Max, Pro, Codex Plus, API, free), power modes driven by live plan usage, frontier (Fable) gate, verify gate, `/autosetup`. See `docs/30-units/harness/README.md` |
@@ -203,10 +203,14 @@ packs per set. `packs/README.md` describes pack format v1, including the optiona
 
 | Pack | Kind | Sets | Content |
 |---|---|---|---|
+| `artex-defense` | skills | 1 | Detection, validation and hardening against ARTEX autonomous attacks, with Sigma and Suricata rules, indicators, a host triage script, a rule test harness and a security analysis (AGPL-3.0). No ARTEX code, agent prompts or attack tooling |
 | `claude-red-offense` | skills | 23 | 79 offensive security checklists from SnailSploit claude-red (MIT), one set per upstream category |
+| `cyber-skills` | skills | 10 | 818 community cybersecurity skills by mukul975 (Apache-2.0), one set per security domain |
 | `logo-design` | skills | 1 | Logo and brand-mark design with references, SVG scripts and the logo library catalog (MIT) |
+| `playwright-cli` | skills | 1 | Browser automation and Playwright test authoring through the Microsoft playwright-cli command, pinned in a private npm prefix (Apache-2.0) |
 | `procable` | release | 1 | The offline design skill, installed from a release pinned by digest (Apache-2.0) |
 | `rea` | skills | 2 | The rea reverse engineering MCP server and its skill (MIT), with Frida as the add-on set `rea-frida` |
+| `reverse-skill` | package | 1 | A routing package for reverse engineering, CTF and penetration testing work with case gates and tool bootstrap (MIT) |
 
 `bash install/install.sh packs list` prints each set with its skill count and description. For an
 installed set, the list adds the install mode, `[mcp]` or `[skills]`.
