@@ -209,6 +209,7 @@ packs per set. `packs/README.md` describes pack format v1, including the optiona
 | `logo-design` | skills | 1 | Logo and brand-mark design with references, SVG scripts and the logo library catalog (MIT) |
 | `playwright-cli` | skills | 1 | Browser automation and Playwright test authoring through the Microsoft playwright-cli command, pinned in a private npm prefix (Apache-2.0) |
 | `procable` | release | 1 | The offline design skill, installed from a release pinned by digest (Apache-2.0) |
+| `property-check` | skills | 1 | A six-property procedure for logic-heavy code and a standalone state-machine checker that explores every reachable state (MIT) |
 | `rea` | skills | 2 | The rea reverse engineering MCP server and its skill (MIT), with Frida as the add-on set `rea-frida` |
 | `reverse-skill` | package | 1 | A routing package for reverse engineering, CTF and penetration testing work with case gates and tool bootstrap (MIT) |
 
