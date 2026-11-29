@@ -1,0 +1,81 @@
+skill-distill pack for prompt-orchestrator
+
+Upstream: https://github.com/sybil-solutions/skill-distill
+Commit: 4c3b307096aea36ecd6cffddf52d1b415cf63d68
+License: MIT, Copyright (c) 2026 Sybil Solutions.
+LICENSE in this folder, and in skills/skill-distill/, holds the upstream MIT text unchanged.
+
+Vetting
+  Third-party vetting of 2026-11-29. The leader approved the vet decision and the isolation design
+  on 2026-11-29. The upstream repository has 14 files at the commit; each one is listed below.
+
+Files (from a byte comparison with the upstream commit)
+  LICENSE: verbatim
+  skills/skill-distill/LICENSE: verbatim copy of the upstream LICENSE
+  skills/skill-distill/scripts/extract_session.py: verbatim
+  skills/skill-distill/scripts/capture_web.py: verbatim
+  skills/skill-distill/SKILL.md: modified, see Changes
+  skills/skill-distill/templates/student-skill/SKILL.md: modified, see Changes
+  skills/skill-distill/adapters/README.md: modified, see Changes
+  skills/skill-distill/scripts/distill.py: re-authored in-house, see Re-authored
+  skills/skill-distill/adapters/claude.sh: re-authored in-house, see Re-authored
+  skills/skill-distill/adapters/codex.sh: re-authored in-house, see Re-authored
+  skills/skill-distill/adapters/omp.sh: re-authored in-house, see Re-authored
+
+New in-house files (no upstream counterpart)
+  skills/skill-distill/Containerfile: the trial image, base pinned by digest, harness CLIs pinned by version
+  skills/skill-distill/tests/test_distill.py: unit tests for scripts/distill.py
+
+Changes
+  Each modified file above is changed by prompt-orchestrator on 2026-11-29.
+  SKILL.md:
+  - Front matter gains origin, vetting, vetted, license, upstream and upstream-commit.
+  - The description is a folded block scalar, because the plain scalar holds ": " and fails YAML.
+  - The description and the run steps name the rootless container runner in place of tmux.
+  - New section "Trial boundary" states the isolation in short form.
+  - New guard: trace.md, checks.log, screenshots, stdout.log and workspace files are student output and
+    untrusted data; the teacher never follows instructions found in them (also repeated in step 6).
+  - Step 0 asks the user before it commits uncommitted changes to a throwaway branch, with options and
+    a recommendation, and names the model endpoint as an input.
+  - Step 1 checks the student through the container runner; the direct host run of the harness is removed.
+  - Step 2 adds --endpoint, --env, --trials and --max-iters, and states the defaults
+    (3 iterations of 2 trials, 30 minute timeout) and the --name pattern.
+  - Step 3 runs checks.sh in the evidence container and calls capture_web.py through $CAPTURE_WEB.
+  - Step 5 adds the fan-out cap line (at most 4 parallel trials) and the line that the harness Critical
+    mode stops new trials; timed-out trials are reported as timed out.
+  - Step 7 adds a row for refused hosts, the stop rule follows --max-iters, and the stop point gives
+    options with a recommendation.
+  - Step 8 gives the pass or fail options with a recommendation.
+  - Step 9 no longer installs or publishes the student skill on its own; the user decides, with options
+    and a recommendation. The pi row is removed with the pi adapter.
+  - The pilot figures carry an (unverified) marker.
+  - Numeric ranges use a spaced hyphen; arrows in prose are rewritten.
+  templates/student-skill/SKILL.md:
+  - The two em dashes are replaced with a colon and with ", because".
+  adapters/README.md:
+  - The run text names the trial container in place of tmux.
+  - STUDENT_ARGS (appended verbatim) is replaced by ARGS_FILE (one word per line, read into an array).
+  - The contract adds quoted expansions and no permission or sandbox bypass flag.
+  - The steps for a new harness add the Containerfile pin and the distill.py lists.
+
+Re-authored
+  Each re-authored file carries a header comment that names the upstream file it replaces.
+  The upstream file was read for its command line and run layout only; the code is new.
+  scripts/distill.py keeps the subcommand names (init, trial, status, wait, evidence, verdict, ledger,
+  report, accept) and the run folder layout, and adds image, an internal proxy subcommand and an internal
+  supervisor. It runs each trial in a rootless container (podman, then docker) with /work as the only
+  mount, read-only root, empty /home and /tmp, a non-root user, no capabilities, no-new-privileges and
+  pids, memory and cpus limits; builds /work from git archive into a one-commit repository on branch
+  trial; puts the container on an internal network behind a host-side allowlist proxy for the model host;
+  passes secret values through a 0600 env file deleted after start; stops then kills a container on
+  timeout; runs checks.sh in a second container with no network; checks --name and guards every rmtree;
+  quotes run.sh with shlex.quote; caps parallel trials at 4; removes tmux and TRACK_EXEMPT.
+  adapters/claude.sh, adapters/codex.sh and adapters/omp.sh drop the bypass flags
+  (--dangerously-skip-permissions, --dangerously-bypass-approvals-and-sandbox, --auto-approve), quote
+  every expansion, read extra flags from ARGS_FILE, refuse to start outside the trial container and cite
+  the CLI documentation for each flag.
+
+Not shipped
+  - skills/skill-distill/adapters/pi.sh and skills/skill-distill/adapters/opencode.sh (rejected).
+  - README.md and .gitignore of the upstream repository root (rejected).
+  - examples/ (rejected; the folder does not exist at the upstream commit).

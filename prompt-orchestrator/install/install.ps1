@@ -1962,6 +1962,29 @@ $PO_Data = [ordered]@{
             'release' = $null
             'npm' = $null
             'mcp' = $null
+        },
+        [ordered]@{
+            'id' = 'skill-distill'
+            'label' = 'Skill distill'
+            'description' = 'A teacher loop that turns a good agent session into a skill for a chosen open model and harness, with every student trial run in a rootless container behind a host allowlist proxy.'
+            'kind' = 'skills'
+            'license' = 'MIT'
+            'upstream' = 'https://github.com/sybil-solutions/skill-distill'
+            'payload' = ''
+            'sets' = @(
+                [ordered]@{
+                    'id' = 'skill-distill'
+                    'label' = 'Skill distill'
+                    'description' = 'The skill-distill skill with its container runner, harness adapters, session extractor, web capture script and student skill template.'
+                    'skills' = @(
+                        'skill-distill'
+                    )
+                    'count' = 1
+                }
+            )
+            'release' = $null
+            'npm' = $null
+            'mcp' = $null
         }
     )
 }

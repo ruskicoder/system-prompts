@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "skill-distill",
+  "label": "Skill distill",
+  "description": "A teacher loop that turns a good agent session into a skill for a chosen open model and harness, with every student trial run in a rootless container behind a host allowlist proxy.",
+  "kind": "skills",
+  "license": "MIT",
+  "upstream": "https://github.com/sybil-solutions/skill-distill",
+  "upstream_commit": "4c3b307096aea36ecd6cffddf52d1b415cf63d68",
+  "vetting": {
+    "status": "passed",
+    "vetted": "2026-11-29"
+  },
+  "sets": [
+    {
+      "id": "skill-distill",
+      "label": "Skill distill",
+      "description": "The skill-distill skill with its container runner, harness adapters, session extractor, web capture script and student skill template.",
+      "skills": [
+        "skill-distill"
+      ]
+    }
+  ]
+}
