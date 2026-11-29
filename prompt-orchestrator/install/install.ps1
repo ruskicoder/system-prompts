@@ -1652,6 +1652,76 @@ $PO_Data = [ordered]@{
             'mcp' = $null
         },
         [ordered]@{
+            'id' = 'fable-method'
+            'label' = 'Fable method'
+            'description' = 'The Fable method (intent gate, evidence, verification and honest delivery) with an adversarial judge and a staged loop, written so cheaper models can follow it.'
+            'kind' = 'skills'
+            'license' = 'MIT'
+            'upstream' = 'https://github.com/Sahir619/fable-method'
+            'payload' = ''
+            'sets' = @(
+                [ordered]@{
+                    'id' = 'method'
+                    'label' = 'Fable method'
+                    'description' = 'The fable-method skill with its failure modes, examples, flowcharts and domain adapters.'
+                    'skills' = @(
+                        'fable-method'
+                    )
+                    'count' = 1
+                },
+                [ordered]@{
+                    'id' = 'judge'
+                    'label' = 'Fable judge'
+                    'description' = 'The fable-judge skill, which re-runs claimed verifications and returns an evidence-based verdict.'
+                    'skills' = @(
+                        'fable-judge'
+                    )
+                    'requires' = @(
+                        'method'
+                    )
+                    'count' = 1
+                },
+                [ordered]@{
+                    'id' = 'loop'
+                    'label' = 'Fable loop'
+                    'description' = 'The fable-loop skill, which runs the method in four stages with evidence gatherers and attackers.'
+                    'skills' = @(
+                        'fable-loop'
+                    )
+                    'requires' = @(
+                        'method'
+                    )
+                    'count' = 1
+                }
+            )
+            'release' = $null
+            'npm' = $null
+            'mcp' = $null
+        },
+        [ordered]@{
+            'id' = 'fable-thinking'
+            'label' = 'Fable thinking'
+            'description' = 'A reasoning protocol distilled from Claude Fable 5.1, with domain playbooks, so cheaper models reason with evidence and calibrated delivery.'
+            'kind' = 'skills'
+            'license' = 'MIT'
+            'upstream' = 'https://github.com/mrgoonie/fable-thinking'
+            'payload' = ''
+            'sets' = @(
+                [ordered]@{
+                    'id' = 'fable-thinking'
+                    'label' = 'Fable thinking'
+                    'description' = 'The fable-thinking skill with its 18 domain playbooks.'
+                    'skills' = @(
+                        'fable-thinking'
+                    )
+                    'count' = 1
+                }
+            )
+            'release' = $null
+            'npm' = $null
+            'mcp' = $null
+        },
+        [ordered]@{
             'id' = 'logo-design'
             'label' = 'Logo design'
             'description' = 'Logo and brand-mark design from brief to production SVG files, with a searchable logo library.'

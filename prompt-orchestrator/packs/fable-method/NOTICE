@@ -1,0 +1,50 @@
+fable-method pack for prompt-orchestrator
+
+Upstream: https://github.com/Sahir619/fable-method
+Commit: 9924067e82bd48cf3b0426378db93238bfb33e9b
+License: MIT, Copyright (c) 2026 Sahir619.
+LICENSE in this folder, and in each skill folder, holds the upstream MIT text unchanged.
+
+Vetting
+  Third-party vetting of 2026-11-29: two independent API reviews (Opus 5.5 and Fable 5.2),
+  merged into one decision that the leader approved on 2026-11-29.
+
+Files
+  skills/fable-method/SKILL.md: modified, see Changes
+  skills/fable-method/agents/openai.yaml: verbatim
+  skills/fable-method/references/domains/TEMPLATE.md: modified, see Changes
+  skills/fable-method/references/domains/business-ops.md: verbatim
+  skills/fable-method/references/domains/data-analysis.md: verbatim
+  skills/fable-method/references/domains/design-ux.md: verbatim
+  skills/fable-method/references/domains/devops.md: verbatim
+  skills/fable-method/references/domains/finance.md: verbatim
+  skills/fable-method/references/domains/legal-compliance.md: verbatim
+  skills/fable-method/references/domains/marketing.md: verbatim
+  skills/fable-method/references/domains/research.md: modified, see Changes
+  skills/fable-method/references/examples.md: modified, see Changes
+  skills/fable-method/references/failure-modes.md: modified, see Changes
+  skills/fable-method/references/flowcharts.md: modified, see Changes
+  skills/fable-judge/SKILL.md: modified, see Changes
+  skills/fable-judge/agents/openai.yaml: verbatim
+  skills/fable-loop/SKILL.md: modified, see Changes
+  skills/fable-loop/agents/openai.yaml: verbatim
+
+Changes
+  Each modified file above is changed by prompt-orchestrator on 2026-11-29. The edits:
+  - Front matter gains origin, vetting, vetted, license, upstream and upstream-commit.
+  - Reports follow the communication-tone reply contract (Asked, Done, State, Next).
+  - Scope questions go in one batch, each with options and a recommendation first.
+  - An irreversible or outward-facing action no longer blocks reversible work; the reversible work finishes and the action is held as a hard stop for approval.
+  - Same-pass obligations and minor fixes in the touched area are allowed and reported; a needed dependency is allowed and reported.
+  - Fan-out follows the fan-out cap and power mode in the harness tag; model choice follows the harness tiers (no frontier tier without the user's command, effort never low).
+  - The fixed three-cycle fix limit is replaced with fix and rerun until green or blocked.
+  - Claims the upstream repository does not measure carry an (unverified) marker.
+  - Pointers to the rejected fable-domain skill now point to the skill-creator skill.
+  - fable-judge no longer clones the upstream repository; suite mode is marked unavailable because eval/ is not shipped.
+  - fable-loop loads fable-method through load_skill instead of a plugin or ~/.claude path.
+  - Em dashes and arrows in prose are rewritten; code fences stay verbatim.
+
+Not shipped
+  - skills/fable-domain (it edits other installed skills and depends on the upstream repository).
+  - eval/ (it contains a live prompt-injection skill used as a trap).
+  - AGENTS.md, .claude-plugin/, install.sh, install.ps1, .github/ and the upstream docs.

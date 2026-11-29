@@ -22,7 +22,7 @@ PO_HARNESS_PY_MAJOR=3
 PO_HARNESS_PY_MINOR=11
 PO_HARNESS_DEFAULT=1
 PO_HARNESS_OPTIONS='subagent-model statusline hooks legacy-move'
-PO_PACKS='artex-defense claude-red-offense cyber-skills logo-design playwright-cli procable property-check rea reverse-skill'
+PO_PACKS='artex-defense claude-red-offense cyber-skills fable-method fable-thinking logo-design playwright-cli procable property-check rea reverse-skill'
 
 # shellcheck disable=SC2034  # the L_* locations are read through po_expand
 po_init_locations() {
@@ -222,6 +222,18 @@ po_pack_get() {
         'cyber-skills:license') printf '%s' 'Apache-2.0' ;;
         'cyber-skills:payload') printf '%s' '' ;;
         'cyber-skills:sets') printf '%s' 'cyber-offense cyber-soc-detection cyber-hunting-intel cyber-forensics-ir cyber-malware cyber-cloud-container cyber-appsec-api cyber-identity-zero-trust cyber-network-ot-iot cyber-grc-crypto-ai' ;;
+        'fable-method:label') printf '%s' 'Fable method' ;;
+        'fable-method:description') printf '%s' 'The Fable method (intent gate, evidence, verification and honest delivery) with an adversarial judge and a staged loop, written so cheaper models can follow it.' ;;
+        'fable-method:kind') printf '%s' 'skills' ;;
+        'fable-method:license') printf '%s' 'MIT' ;;
+        'fable-method:payload') printf '%s' '' ;;
+        'fable-method:sets') printf '%s' 'method judge loop' ;;
+        'fable-thinking:label') printf '%s' 'Fable thinking' ;;
+        'fable-thinking:description') printf '%s' 'A reasoning protocol distilled from Claude Fable 5.1, with domain playbooks, so cheaper models reason with evidence and calibrated delivery.' ;;
+        'fable-thinking:kind') printf '%s' 'skills' ;;
+        'fable-thinking:license') printf '%s' 'MIT' ;;
+        'fable-thinking:payload') printf '%s' '' ;;
+        'fable-thinking:sets') printf '%s' 'fable-thinking' ;;
         'logo-design:label') printf '%s' 'Logo design' ;;
         'logo-design:description') printf '%s' 'Logo and brand-mark design from brief to production SVG files, with a searchable logo library.' ;;
         'logo-design:kind') printf '%s' 'skills' ;;
@@ -433,6 +445,26 @@ po_set_get() {
         'cyber-skills:cyber-grc-crypto-ai:count') printf '%s' '71' ;;
         'cyber-skills:cyber-grc-crypto-ai:skills') printf '%s' 'achieving-cmmc-level-2-compliance analyzing-ethereum-smart-contract-vulnerabilities assessing-vector-and-embedding-weaknesses auditing-foundry-smart-contract-security auditing-mcp-servers-for-tool-poisoning building-patch-tuesday-response-process building-vulnerability-aging-and-sla-tracking building-vulnerability-dashboard-with-defectdojo building-vulnerability-exception-tracking-system conducting-cyber-risk-assessment-with-nist-800-30 conducting-gdpr-compliance-assessment configuring-certificate-authority-with-openssl configuring-hsm-for-key-storage configuring-tls-1-3-for-secure-communications continuous-llm-red-teaming-with-promptfoo defending-llms-with-guardrails detecting-ai-model-prompt-injection-attacks detecting-data-and-model-poisoning detecting-indirect-prompt-injection detecting-model-extraction-attacks executing-nist-rmf-authorization-to-operate exploiting-vulnerabilities-with-metasploit-framework implementing-aes-encryption-for-data-at-rest implementing-attack-path-analysis-with-xm-cyber implementing-cloud-vulnerability-posture-management implementing-continuous-security-validation-with-bas implementing-data-loss-prevention-with-microsoft-purview implementing-digital-signatures-with-ed25519 implementing-end-to-end-encryption-for-messaging implementing-envelope-encryption-with-aws-kms implementing-epss-score-for-vulnerability-prioritization implementing-gdpr-data-protection-controls implementing-gdpr-data-subject-access-request implementing-hipaa-security-rule-safeguards implementing-iso-27001-information-security-management implementing-jwt-signing-and-verification implementing-llm-guardrails-for-security implementing-patch-management-workflow implementing-pci-dss-compliance-controls implementing-rapid7-insightvm-for-scanning implementing-rsa-key-pair-management implementing-vulnerability-management-with-greenbone implementing-vulnerability-remediation-sla implementing-vulnerability-sla-breach-alerting implementing-zero-knowledge-proof-for-authentication managing-third-party-vendor-risk migrating-to-post-quantum-cryptography orchestrating-llm-attacks-with-pyrit performing-active-directory-vulnerability-assessment performing-agentless-vulnerability-scanning performing-asset-criticality-scoring-for-vulns performing-authenticated-scan-with-openvas performing-authenticated-vulnerability-scan performing-cryptographic-audit-of-application performing-cve-prioritization-with-kev-catalog performing-hardware-security-module-integration performing-hash-cracking-with-hashcat performing-nist-csf-maturity-assessment performing-post-quantum-cryptography-migration performing-privacy-impact-assessment performing-soc2-type2-audit-preparation performing-ssl-certificate-lifecycle-management performing-web-application-scanning-with-nikto performing-web-application-vulnerability-triage prioritizing-vulnerabilities-with-cvss-scoring red-teaming-llms-with-garak scanning-infrastructure-with-nessus securing-agentic-ai-tool-invocation testing-for-system-prompt-leakage testing-prompt-injection-in-rag-pipelines triaging-vulnerabilities-with-ssvc-framework' ;;
         'cyber-skills:cyber-grc-crypto-ai:requires') printf '%s' '' ;;
+        'fable-method:method:label') printf '%s' 'Fable method' ;;
+        'fable-method:method:description') printf '%s' 'The fable-method skill with its failure modes, examples, flowcharts and domain adapters.' ;;
+        'fable-method:method:count') printf '%s' '1' ;;
+        'fable-method:method:skills') printf '%s' 'fable-method' ;;
+        'fable-method:method:requires') printf '%s' '' ;;
+        'fable-method:judge:label') printf '%s' 'Fable judge' ;;
+        'fable-method:judge:description') printf '%s' 'The fable-judge skill, which re-runs claimed verifications and returns an evidence-based verdict.' ;;
+        'fable-method:judge:count') printf '%s' '1' ;;
+        'fable-method:judge:skills') printf '%s' 'fable-judge' ;;
+        'fable-method:judge:requires') printf '%s' 'method' ;;
+        'fable-method:loop:label') printf '%s' 'Fable loop' ;;
+        'fable-method:loop:description') printf '%s' 'The fable-loop skill, which runs the method in four stages with evidence gatherers and attackers.' ;;
+        'fable-method:loop:count') printf '%s' '1' ;;
+        'fable-method:loop:skills') printf '%s' 'fable-loop' ;;
+        'fable-method:loop:requires') printf '%s' 'method' ;;
+        'fable-thinking:fable-thinking:label') printf '%s' 'Fable thinking' ;;
+        'fable-thinking:fable-thinking:description') printf '%s' 'The fable-thinking skill with its 18 domain playbooks.' ;;
+        'fable-thinking:fable-thinking:count') printf '%s' '1' ;;
+        'fable-thinking:fable-thinking:skills') printf '%s' 'fable-thinking' ;;
+        'fable-thinking:fable-thinking:requires') printf '%s' '' ;;
         'logo-design:logo-design:label') printf '%s' 'Logo design' ;;
         'logo-design:logo-design:description') printf '%s' 'One skill with references, SVG scripts and the logo library catalog.' ;;
         'logo-design:logo-design:count') printf '%s' '1' ;;

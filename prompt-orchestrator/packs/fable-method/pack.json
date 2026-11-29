@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "id": "fable-method",
+  "label": "Fable method",
+  "description": "The Fable method (intent gate, evidence, verification and honest delivery) with an adversarial judge and a staged loop, written so cheaper models can follow it.",
+  "kind": "skills",
+  "license": "MIT",
+  "upstream": "https://github.com/Sahir619/fable-method",
+  "upstream_commit": "9924067e82bd48cf3b0426378db93238bfb33e9b",
+  "vetting": {
+    "status": "passed",
+    "vetted": "2026-11-29"
+  },
+  "sets": [
+    {
+      "id": "method",
+      "label": "Fable method",
+      "description": "The fable-method skill with its failure modes, examples, flowcharts and domain adapters.",
+      "skills": [
+        "fable-method"
+      ]
+    },
+    {
+      "id": "judge",
+      "label": "Fable judge",
+      "description": "The fable-judge skill, which re-runs claimed verifications and returns an evidence-based verdict.",
+      "skills": [
+        "fable-judge"
+      ],
+      "requires": [
+        "method"
+      ]
+    },
+    {
+      "id": "loop",
+      "label": "Fable loop",
+      "description": "The fable-loop skill, which runs the method in four stages with evidence gatherers and attackers.",
+      "skills": [
+        "fable-loop"
+      ],
+      "requires": [
+        "method"
+      ]
+    }
+  ]
+}
