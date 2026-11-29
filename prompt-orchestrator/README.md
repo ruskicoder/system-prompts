@@ -206,6 +206,8 @@ packs per set. `packs/README.md` describes pack format v1, including the optiona
 | `artex-defense` | skills | 1 | Detection, validation and hardening against ARTEX autonomous attacks, with Sigma and Suricata rules, indicators, a host triage script, a rule test harness and a security analysis (AGPL-3.0). No ARTEX code, agent prompts or attack tooling |
 | `claude-red-offense` | skills | 23 | 79 offensive security checklists from SnailSploit claude-red (MIT), one set per upstream category |
 | `cyber-skills` | skills | 10 | 818 community cybersecurity skills by mukul975 (Apache-2.0), one set per security domain |
+| `fable-method` | skills | 3 | The Fable method (intent gate, evidence, verification, honest delivery) with a judge and a staged loop, written so cheaper models can follow it (MIT) |
+| `fable-thinking` | skills | 1 | A reasoning protocol distilled from Claude Fable 5.1, with 18 domain playbooks (MIT) |
 | `logo-design` | skills | 1 | Logo and brand-mark design with references, SVG scripts and the logo library catalog (MIT) |
 | `playwright-cli` | skills | 1 | Browser automation and Playwright test authoring through the Microsoft playwright-cli command, pinned in a private npm prefix (Apache-2.0) |
 | `procable` | release | 1 | The offline design skill, installed from a release pinned by digest (Apache-2.0) |
