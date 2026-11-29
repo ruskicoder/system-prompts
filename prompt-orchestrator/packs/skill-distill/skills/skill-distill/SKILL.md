@@ -34,6 +34,16 @@ You do the parts that need judgement: what the skill says, and whether a trial m
 Each student trial runs in one rootless container, podman first and docker second. With neither,
 `distill.py trial` stops with an error. No fallback runs a student on the host.
 
+A rootful daemon is refused. Under a rootful docker daemon, two gaps stay open even for a container with
+uid 1000, no capabilities, no-new-privileges and a read-only root (both seen in a live test on 2026-11-29).
+The student reaches host services that listen on all addresses through the internal network gateway,
+without the proxy and without a log line. The container's uid map is the host's, so a kernel escape lands
+as host root and files in `/work` belong to host uid 1000.
+
+The student harnesses are `claude`, `omp` and `opencode`. For a reference session, codex logs still work.
+Codex cannot be a student, because its bubblewrap sandbox cannot create a namespace inside the container,
+and the only way around is a bypass flag.
+
 - The student sees only `/work`: a fresh repository with one commit (the starting state) on branch `trial`,
   with no history, no remote and no reflog. `/home` and `/tmp` are empty, and the root filesystem is read-only.
 - The student cannot see your home folder, the reference workspace, `runs/<task>/reference`, `checks.sh`,
@@ -53,7 +63,7 @@ Get these from the conversation. Ask only for what is missing and cannot be work
 
 | input | default |
 |---|---|
-| student harness + model | must be named by the user. Check that it answers before going further (step 1) |
+| student harness + model | must be named by the user: `claude`, `omp` or `opencode` with a model id. Check that it answers before going further (step 1) |
 | reference session | the current session: `scripts/extract_session.py --current claude --cwd <dir>` (or `codex`, `omp`) |
 | task prompt | the first user message of the reference, verbatim. Do not improve it: the student gets the same prompt |
 | starting state | the git commit the reference started from (`git rev-list -1 --before=<session start> HEAD`), or `empty` |
@@ -85,6 +95,11 @@ python3 scripts/distill.py trial runs/smoke -k 1 && python3 scripts/distill.py w
 
 Wrong model id, missing key, a refused host (see `iters/01/proxy.log`), or a server that is down will
 otherwise look like a skill failure. Never run the student harness on the host to test it.
+
+For opencode with an open-weight model behind an OpenAI-compatible server, the provider goes in
+`OPENCODE_CONFIG_CONTENT` (one line of JSON, shown in `adapters/opencode.sh`). Pass the key name with
+`init --env OPENCODE_CONFIG_CONTENT`, and give the value at trial time. The student is
+`opencode:<provider>/<model>`, and `--endpoint` names the server's host and port.
 
 ## 2. Create the run
 
@@ -283,7 +298,7 @@ the options and a recommendation:
 |---|---|
 | omp | `~/.omp/agent/skills/<name>/` |
 | Claude Code | `~/.claude/skills/<name>/` |
-| Codex | `~/.agents/skills/<name>/` |
+| opencode | `~/.config/opencode/skills/<name>/` |
 
 Report: the skill's path, the pass rate per iteration (from `distill.py ledger`), what changed between versions
 and why, and anything the student still does worse than the reference.

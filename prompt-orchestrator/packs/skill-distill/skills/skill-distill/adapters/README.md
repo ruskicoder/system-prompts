@@ -20,6 +20,9 @@ stdout, and exit with the harness's exit code. Quote every expansion, and pass n
 harness's permission checks or sandbox. Turn off the user's global context files and skills where
 the harness allows it, so the only instructions the student gets are the prompt and the skill under test.
 
+The adapters are `claude.sh`, `omp.sh` and `opencode.sh`. The codex adapter is withdrawn: its sandbox
+cannot start inside the trial container, and the only way around is a bypass flag.
+
 Adding a harness: copy `omp.sh`, change the command, pin the harness CLI by version in `../Containerfile`,
 add the adapter name to `ADAPTER_NAMES` and `IMAGE_FILES` in `../scripts/distill.py`, and check that
 `extract_session.py` reads the log (add a parser there if it doesn't).

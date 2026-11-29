@@ -6,6 +6,7 @@ Supported logs (auto-detected):
   codex       Codex rollout            ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
   codex-exec  `codex exec --json` stdout
   omp         oh-my-pi / pi session    ~/.omp/agent/sessions/<slug>/*.jsonl
+  opencode    `opencode run --format json` stdout (added by prompt-orchestrator)
 
 Usage:
   extract_session.py LOG [-o reference.md] [--json reference.json]
@@ -60,6 +61,8 @@ def detect(rows):
             return "omp"
         if t in ("user", "assistant") and "message" in o:
             return "claude"
+        if t in ("step_start", "step_finish", "tool_use", "text", "reasoning") and "sessionID" in o and "part" in o:
+            return "opencode"
     raise SystemExit("unknown session format")
 
 
@@ -171,7 +174,25 @@ def parse_omp(rows):
             yield ("result", text_of(m.get("content")), bool(m.get("isError")))
 
 
-PARSERS = {"claude": parse_claude, "codex": parse_codex, "codex-exec": parse_codex_exec, "omp": parse_omp}
+def parse_opencode(rows):
+    # Added by prompt-orchestrator: events of `opencode run --format json` (opencode 1.19.6,
+    # packages/opencode/src/cli/cmd/run.ts). The run prints no user message, so the task stays empty.
+    for o in rows:
+        t = o.get("type")
+        p = o.get("part") or {}
+        if t == "text" and (p.get("text") or "").strip():
+            yield ("assistant", p["text"])
+        elif t == "tool_use":
+            st = p.get("state") or {}
+            failed = st.get("status") == "error"
+            yield ("tool", p.get("tool"), st.get("input"))
+            yield ("result", st.get("error", "") if failed else st.get("output", ""), failed)
+        elif t == "error":
+            yield ("assistant", "error: " + json.dumps(o.get("error"), ensure_ascii=False))
+
+
+PARSERS = {"claude": parse_claude, "codex": parse_codex, "codex-exec": parse_codex_exec, "omp": parse_omp,
+           "opencode": parse_opencode}
 
 PATH_KEYS = ("file_path", "path", "filePath", "notebook_path")
 

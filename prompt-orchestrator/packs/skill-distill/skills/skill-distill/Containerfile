@@ -7,7 +7,7 @@
 FROM docker.io/library/node:22.21.1-bookworm-slim@sha256:25b3eb23a00590b7499f2a2ce939322727fcce1b15fdd69754fcd09536a3ae2c
 
 ARG CLAUDE_CODE_VERSION=2.1.330
-ARG CODEX_VERSION=0.171.0
+ARG OPENCODE_VERSION=1.19.6
 ARG BUN_VERSION=1.4.5
 ARG OMP_VERSION=19.1.0
 ARG PLAYWRIGHT_VERSION=1.65.1
@@ -25,7 +25,7 @@ RUN apt-get update \
 
 RUN npm install -g --no-fund --no-audit \
       "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
-      "@openai/codex@${CODEX_VERSION}" \
+      "opencode-ai@${OPENCODE_VERSION}" \
       "bun@${BUN_VERSION}" \
  && npm cache clean --force
 
@@ -37,7 +37,7 @@ RUN python3 -m venv /opt/venv \
  && /opt/venv/bin/playwright install --with-deps chromium \
  && rm -rf /var/lib/apt/lists/*
 
-COPY adapters/claude.sh adapters/codex.sh adapters/omp.sh /opt/skill-distill/adapters/
+COPY adapters/claude.sh adapters/omp.sh adapters/opencode.sh /opt/skill-distill/adapters/
 COPY scripts/capture_web.py scripts/extract_session.py /opt/skill-distill/scripts/
 RUN chmod 0755 /opt/skill-distill/adapters/*.sh
 

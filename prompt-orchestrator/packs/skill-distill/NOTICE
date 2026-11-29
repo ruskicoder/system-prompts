@@ -7,20 +7,22 @@ LICENSE in this folder, and in skills/skill-distill/, holds the upstream MIT tex
 
 Vetting
   Third-party vetting of 2026-11-29. The leader approved the vet decision and the isolation design
-  on 2026-11-29. The upstream repository has 14 files at the commit; each one is listed below.
+  on 2026-11-29, and on the same day asked for an opencode student adapter, a vetted answer on rootful
+  docker, and a decision on codex from the evidence. The upstream repository has 14 files at the
+  commit; each one is listed below.
 
 Files (from a byte comparison with the upstream commit)
   LICENSE: verbatim
   skills/skill-distill/LICENSE: verbatim copy of the upstream LICENSE
-  skills/skill-distill/scripts/extract_session.py: verbatim
+  skills/skill-distill/scripts/extract_session.py: modified, see Changes
   skills/skill-distill/scripts/capture_web.py: verbatim
   skills/skill-distill/SKILL.md: modified, see Changes
   skills/skill-distill/templates/student-skill/SKILL.md: modified, see Changes
   skills/skill-distill/adapters/README.md: modified, see Changes
   skills/skill-distill/scripts/distill.py: re-authored in-house, see Re-authored
   skills/skill-distill/adapters/claude.sh: re-authored in-house, see Re-authored
-  skills/skill-distill/adapters/codex.sh: re-authored in-house, see Re-authored
   skills/skill-distill/adapters/omp.sh: re-authored in-house, see Re-authored
+  skills/skill-distill/adapters/opencode.sh: re-authored in-house, see Re-authored
 
 New in-house files (no upstream counterpart)
   skills/skill-distill/Containerfile: the trial image, base pinned by digest, harness CLIs pinned by version
@@ -47,13 +49,19 @@ Changes
     options with a recommendation.
   - Step 8 gives the pass or fail options with a recommendation.
   - Step 9 no longer installs or publishes the student skill on its own; the user decides, with options
-    and a recommendation. The pi row is removed with the pi adapter.
+    and a recommendation. The pi and Codex rows are replaced by an opencode row.
+  - "Trial boundary" says why a rootful daemon is refused, names the student harnesses (claude, omp,
+    opencode) and says why codex cannot be a student; step 1 shows the opencode provider setup.
   - The pilot figures carry an (unverified) marker.
   - Numeric ranges use a spaced hyphen; arrows in prose are rewritten.
   templates/student-skill/SKILL.md:
   - The two em dashes are replaced with a colon and with ", because".
+  scripts/extract_session.py:
+  - A parser for `opencode run --format json` events (detect and parse_opencode), and its line in the
+    docstring. The other parsers are unchanged.
   adapters/README.md:
   - The run text names the trial container in place of tmux.
+  - It lists the shipped adapters and says why the codex adapter is withdrawn.
   - STUDENT_ARGS (appended verbatim) is replaced by ARGS_FILE (one word per line, read into an array).
   - The contract adds quoted expansions and no permission or sandbox bypass flag.
   - The steps for a new harness add the Containerfile pin and the distill.py lists.
@@ -70,12 +78,17 @@ Re-authored
   passes secret values through a 0600 env file deleted after start; stops then kills a container on
   timeout; runs checks.sh in a second container with no network; checks --name and guards every rmtree;
   quotes run.sh with shlex.quote; caps parallel trials at 4; removes tmux and TRACK_EXEMPT.
-  adapters/claude.sh, adapters/codex.sh and adapters/omp.sh drop the bypass flags
-  (--dangerously-skip-permissions, --dangerously-bypass-approvals-and-sandbox, --auto-approve), quote
-  every expansion, read extra flags from ARGS_FILE, refuse to start outside the trial container and cite
-  the CLI documentation for each flag.
+  adapters/claude.sh, adapters/omp.sh and adapters/opencode.sh drop the bypass flags
+  (--dangerously-skip-permissions, --auto-approve, --auto), quote every expansion, read extra flags from
+  ARGS_FILE, refuse to start outside the trial container and cite the CLI documentation for each flag.
+  adapters/opencode.sh sets an explicit OPENCODE_PERMISSION allowlist; without --auto, opencode run
+  rejects every request that would ask.
+  distill.py refuses codex as a student and refuses rootful runtimes with the reason.
 
 Not shipped
-  - skills/skill-distill/adapters/pi.sh and skills/skill-distill/adapters/opencode.sh (rejected).
+  - skills/skill-distill/adapters/pi.sh (rejected).
+  - skills/skill-distill/adapters/codex.sh (re-authored, then withdrawn on 2026-11-29: inside the trial
+    container the codex bubblewrap sandbox cannot create a namespace, and the only way around is
+    --dangerously-bypass-approvals-and-sandbox, which the design forbids).
   - README.md and .gitignore of the upstream repository root (rejected).
   - examples/ (rejected; the folder does not exist at the upstream commit).

@@ -81,7 +81,11 @@ CAPTURE = HERE / "capture_web.py"
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}(?::[0-9]{1,5})?$")
-ADAPTER_NAMES = ("claude", "codex", "omp")
+ADAPTER_NAMES = ("claude", "omp", "opencode")
+# codex is withdrawn: its bubblewrap sandbox cannot create a namespace inside the trial container
+# (tested live on 2026-11-29), and the only way around is a sandbox bypass flag.
+WITHDRAWN = {"codex": "the codex sandbox (bubblewrap) cannot start inside the trial container, and no "
+                      "bypass flag is allowed. Use claude, omp or opencode as the student"}
 DEFAULT_TRIALS = 2
 DEFAULT_ITERATIONS = 3
 DEFAULT_TIMEOUT_MIN = 30.0
@@ -93,7 +97,7 @@ CONTAINER_UID = "1000"
 CONTAINER_GID = "1000"
 LIMITS = {"pids": "1024", "memory": "4g", "cpus": "2"}
 IMAGE_REPO = "localhost/skill-distill"
-IMAGE_FILES = ("Containerfile", "adapters/claude.sh", "adapters/codex.sh", "adapters/omp.sh",
+IMAGE_FILES = ("Containerfile", "adapters/claude.sh", "adapters/omp.sh", "adapters/opencode.sh",
                "scripts/capture_web.py", "scripts/extract_session.py")
 IN_IMAGE = "/opt/skill-distill"
 RESERVED_ENV = {"HOME", "HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "NO_PROXY", "no_proxy",
@@ -276,7 +280,9 @@ def find_runtime() -> Runtime:
         rootless = r.returncode == 0 and "name=rootless" in r.stdout
     if not rootless:
         raise DistillError(f"{rt.kind} is not running rootless ({(r.stderr or r.stdout).strip()[:200]}). "
-                           "Trials run only in a rootless container.")
+                           "Trials run only in a rootless container: under a rootful daemon the student "
+                           "reaches host services on the internal network gateway without the proxy, and "
+                           "a kernel escape lands as host root (SKILL.md, section Trial boundary).")
     return rt
 
 
@@ -775,6 +781,8 @@ def cmd_init(a) -> None:
     if (run / "run.json").exists() and not a.force:
         raise DistillError(f"{run}/run.json exists (use --force)")
     adapter, _, model = a.student.partition(":")
+    if adapter in WITHDRAWN:
+        raise DistillError(f"student harness {adapter} is not supported: {WITHDRAWN[adapter]}")
     if adapter not in ADAPTER_NAMES or not (ADAPTERS / f"{adapter}.sh").exists():
         raise DistillError(f"no adapter {adapter!r}; choose one of {', '.join(ADAPTER_NAMES)}")
     if not model or "\n" in model:

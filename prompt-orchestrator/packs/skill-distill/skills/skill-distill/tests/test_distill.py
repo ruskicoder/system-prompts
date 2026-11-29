@@ -406,6 +406,45 @@ class RuntimeTests(Base):
             s.__exit__(None, None, None)
 
 
+class HarnessTests(Base):
+    def test_codex_student_is_refused(self):
+        with self.assertRaises(SystemExit) as cm:
+            distill.main(["init", str(self.tmp / "r"), "--prompt", __file__, "--student", "codex:gpt-x",
+                          "--base", "empty"])
+        self.assertIn("not supported", str(cm.exception.code))
+
+    def test_adapters_exist_and_have_no_bypass_flags(self):
+        self.assertEqual(("claude", "omp", "opencode"), distill.ADAPTER_NAMES)
+        for name in distill.ADAPTER_NAMES:
+            text = (SKILL / "adapters" / f"{name}.sh").read_text()
+            code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+            for flag in ("--dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox",
+                         "--auto-approve", "--yolo", "--auto ", "bypassPermissions"):
+                self.assertNotIn(flag, code, f"{name}.sh carries {flag}")
+            self.assertIn('SKILL_DISTILL_CONTAINER:-}" != 1', text)
+        self.assertFalse((SKILL / "adapters" / "codex.sh").exists())
+
+    def test_opencode_trace_parser(self):
+        sys.path.insert(0, str(SKILL / "scripts"))
+        import extract_session
+        rows = [
+            {"type": "step_start", "sessionID": "s", "part": {"type": "step-start"}},
+            {"type": "tool_use", "sessionID": "s", "part": {"type": "tool", "tool": "write", "state": {
+                "status": "completed", "input": {"filePath": "/work/hello.txt", "content": "hi"},
+                "output": "Wrote file successfully."}}},
+            {"type": "tool_use", "sessionID": "s", "part": {"type": "tool", "tool": "bash", "state": {
+                "status": "error", "input": {"command": "false"}, "error": "exit 1"}}},
+            {"type": "text", "sessionID": "s", "part": {"type": "text", "text": "DONE"}},
+        ]
+        log = self.tmp / "session.jsonl"
+        log.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        s = extract_session.summarize(log)
+        self.assertEqual("opencode", s["format"])
+        self.assertEqual((2, 1), (s["tool_calls"], s["tool_errors"]))
+        self.assertEqual(["/work/hello.txt"], s["files_written"])
+        self.assertEqual("DONE", s["final"])
+
+
 class FlagTests(SecretTests):
     """Design points 1 to 8, asserted on the argv the runtime receives."""
 
