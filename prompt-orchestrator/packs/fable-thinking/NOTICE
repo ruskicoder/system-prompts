@@ -1,0 +1,46 @@
+fable-thinking pack for prompt-orchestrator
+
+Upstream: https://github.com/mrgoonie/fable-thinking
+Commit: e35c2bb8f54868833c314a0ca676660979efce3d
+License: MIT, Copyright (c) 2026 mrgoonie.
+LICENSE in this folder, and in each skill folder, holds the upstream MIT text unchanged.
+
+Vetting
+  Third-party vetting of 2026-11-29: two independent API reviews (Opus 5.5 and Fable 5.2),
+  merged into one decision that the leader approved on 2026-11-29.
+
+Files
+  skills/fable-thinking/SKILL.md: modified, see Changes
+  skills/fable-thinking/references/agentic-long-horizon.md: modified, see Changes
+  skills/fable-thinking/references/coding-taste.md: modified, see Changes
+  skills/fable-thinking/references/content-taste.md: modified, see Changes
+  skills/fable-thinking/references/debugging-root-cause.md: modified, see Changes
+  skills/fable-thinking/references/design-taste.md: modified, see Changes
+  skills/fable-thinking/references/document-vision.md: modified, see Changes
+  skills/fable-thinking/references/engineering-prose.md: modified, see Changes
+  skills/fable-thinking/references/engineering-standards.md: modified, see Changes
+  skills/fable-thinking/references/motion-taste.md: modified, see Changes
+  skills/fable-thinking/references/research-taste.md: modified, see Changes
+  skills/fable-thinking/references/runtime-orchestration.md: modified, see Changes
+  skills/fable-thinking/references/security-taste.md: modified, see Changes
+  skills/fable-thinking/references/skill-usage.md: modified, see Changes
+  skills/fable-thinking/references/solution-exploration.md: modified, see Changes
+  skills/fable-thinking/references/subagent-orchestration.md: modified, see Changes
+  skills/fable-thinking/references/thinking-modes.md: modified, see Changes
+  skills/fable-thinking/references/token-economy.md: modified, see Changes
+  skills/fable-thinking/references/worked-examples.md: modified, see Changes
+
+Changes
+  Each modified file above is changed by prompt-orchestrator on 2026-11-29. The edits:
+  - Front matter gains origin, vetting, vetted, license, upstream and upstream-commit.
+  - Em dashes in prose are rewritten as full stops, commas or semicolons; code fences and inline code stay verbatim.
+  - Reports follow the communication-tone reply contract (Asked, Done, State, Next).
+  - "Adjacent" fixes become fixes in the touched area that are reported; unrelated fixes are not made.
+  - Effort and model wording maps onto the harness tiers; effort never drops below the harness floor; the frontier tier runs only on the user's command.
+  - subagent-orchestration.md gains the fan-out cap from the harness tag.
+  - Pointers to upstream-only ak: skills now name the skill-creator, ui-ux-philosophy, debug, diagnostic-fix and brainstorming skills, or are removed where no equivalent exists.
+  - A figure attributed to Anthropic carries an (unverified) marker.
+  - Colons that introduced inline lists are rewritten for prose-and-wording Addendum A.
+
+Not shipped
+  - .claude-plugin/ (Claude Code plugin manifest), dist/, web/, README.md and .gitignore.

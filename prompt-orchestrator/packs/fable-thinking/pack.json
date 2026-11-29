@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "fable-thinking",
+  "label": "Fable thinking",
+  "description": "A reasoning protocol distilled from Claude Fable 5.1, with domain playbooks, so cheaper models reason with evidence and calibrated delivery.",
+  "kind": "skills",
+  "license": "MIT",
+  "upstream": "https://github.com/mrgoonie/fable-thinking",
+  "upstream_commit": "e35c2bb8f54868833c314a0ca676660979efce3d",
+  "vetting": {
+    "status": "passed",
+    "vetted": "2026-11-29"
+  },
+  "sets": [
+    {
+      "id": "fable-thinking",
+      "label": "Fable thinking",
+      "description": "The fable-thinking skill with its 18 domain playbooks.",
+      "skills": [
+        "fable-thinking"
+      ]
+    }
+  ]
+}
