@@ -1,92 +1,101 @@
-Pack branch head: cloud/pack-skill-distill at 60a803ffa4fa8ac59f690d3e0e0b897937fcf270
+Pack branch head: cloud/pack-skill-distill at 60e6790361417159fa47ff113e104e2e9176e157
 
-# Report: opt-in pack skill-distill (2026-11-29)
+# Report: opt-in pack skill-distill (2026-11-29, round 2)
 
-Branch `cloud/pack-skill-distill` of ruskicoder/system-prompts, from master `2982a85`, one commit `60a803f`.
+Branch `cloud/pack-skill-distill` of ruskicoder/system-prompts, from master `2982a85`, two commits:
+`60a803f` (the pack) and `60e6790` (leader answers of 2026-11-29).
 Source: sybil-solutions/skill-distill at `4c3b307096aea36ecd6cffddf52d1b415cf63d68` (MIT, 14 files), cloned with
 hooks off and read as text. Nothing from the upstream repository was run.
-Brief: leader decision and isolation design of 2026-11-29 (not re-vetted).
 
-## Result per item
+## Leader answers, result per item
 
-| Item | Status | Where |
+| Answer | Result | Evidence |
 |---|---|---|
-| Verbatim files | Done | `scripts/extract_session.py`, `scripts/capture_web.py`, `LICENSE` (pack root and skill folder) |
-| Modified files | Done | `SKILL.md`, `templates/student-skill/SKILL.md`, `adapters/README.md` |
-| Re-authored files | Done | `scripts/distill.py`, `adapters/claude.sh`, `adapters/codex.sh`, `adapters/omp.sh` |
-| Rejected files | Not shipped | `adapters/pi.sh`, `adapters/opencode.sh`, root `README.md`, `.gitignore`; `examples/` does not exist at the commit |
-| Design points 1 to 13 | Implemented | `scripts/distill.py`, `Containerfile`, adapters; table below |
-| SKILL.md and template edits | Done, each in NOTICE | `SKILL.md`, `NOTICE` section Changes |
-| pack.json, front matter, NOTICE, LICENSE | Done | `packs/skill-distill/` |
-| Installers and integrations | Regenerated | `install/install.sh`, `install/install.ps1`; integrations had no change |
-| README pack table | Row added | `prompt-orchestrator/README.md` |
-| Unit tests | 30 tests, OK | `packs/skill-distill/skills/skill-distill/tests/test_distill.py` |
+| 1. Vet rootful docker | Refused, with the reason in the error and in SKILL.md ("Trial boundary") | Threat analysis below; live probes on the local rootful daemon |
+| 2. Codex, my call | Codex adapter withdrawn; `init` refuses `codex:` as a student. Codex logs still work as a reference session | Live: `codex sandbox` in the hardened container fails with `bwrap: No permissions to create a new namespace` |
+| 3. Non-Claude student | `adapters/opencode.sh` re-authored for opencode 1.19.6, no `--auto`; parser added to `extract_session.py` | Live trial in the container against a stub endpoint, through the proxy, trace parsed |
+| 4. CI tests | Not changed here; separate PR later | |
 
-## Design points
+## Threat analysis: rootful docker daemon
 
-| Point | Implementation | Checked by |
-|---|---|---|
-| 1. One rootless container, podman then docker, no fallback | `find_runtime()`: podman, then docker, then exit non-zero. Rootless test: `podman info` `.Host.Security.Rootless`, `docker info` `name=rootless` | unit: no runtime on PATH, rootful podman and docker refused |
-| 2. /work only, fresh one-commit repo on `trial` | `make_workspace()`: `git archive` into `git init --template= --initial-branch=trial`, one commit, no remote, `.git/logs` removed, `core.logAllRefUpdates=false` | unit: refs equal `refs/heads/trial`, tree equals start tree, one commit, no reflog, stored objects equal reachable objects, answer blob absent |
-| 3. Empty tmpfs /home and /tmp, read-only root, non-root, cap-drop, no-new-privileges, limits | `common_flags()` | unit on argv; live on docker: uid 1000, empty /home and /tmp, `/etc` read-only, `CapEff` 0, `NoNewPrivs` 1 |
-| 4. No host home, reference, checks.sh, acceptance.md or other trial | single `-v <trial workspace>:/work` | unit: exactly one mount |
-| 5. Internal network and allowlist proxy | `network create --internal`; `ProxyServer` (standard library, CONNECT and plain HTTP), started in the runtime's rootless network namespace; HTTPS_PROXY and HTTP_PROXY set | unit: refusal and log line, allowed host passes, other port refused; live on docker: allowed 200, other host 403 and logged, direct connect `ENETUNREACH` |
-| 6. Secrets in 0600 env file, deleted after start; names only in run.json and run.sh; no TRACK_EXEMPT | `write_env_file()`, `launch_trial()`, `resolve_env()` | unit: mode 0600 in 0700 folder at start, file and folder gone after start, no value in run.json, run.sh or any run file |
-| 7. Timeout: stop -t 10, then kill; process groups; `wait` reports timed out | `wait_container()`, `stop_container()`, `run_group()` with `start_new_session` and `killpg` | unit: stop before kill, `timed out` state, background child killed with the group; live on docker: container not running after the timeout path |
-| 8. Evidence in a second container, no network, no secrets | `evidence_argv()`, `collect()`; git reads of the student repo run in that container | unit: `--network none`, no env file, no proxy, copy of /work; live on docker |
-| 9. `--name` pattern, rmtree guard | `validate_name()` (fullmatch), `safe_rmtree()` | unit; the test caught a trailing-newline bypass of `re.match` with `$`, fixed with fullmatch |
-| 10. shlex quoting, no unquoted expansions | `write_run_sh()`; adapters read extra flags with `mapfile` into an array | unit: model id with `$(...)` and backticks reaches the runtime literally, no file created; shellcheck clean |
-| 11. No bypass flags | claude: `-p`, `--allowedTools`, `--permission-mode dontAsk`, `--setting-sources ""`, `--strict-mcp-config`; codex: `exec --sandbox workspace-write`; omp: default approval mode, container guard | doc URLs in each adapter header |
-| 12. Defaults 3 iterations of 2 trials, 30 min; at most 4 parallel | constants, `init --max-iters`, `-k` 1 to 4, per-user slot locks | unit: defaults, `-k 5` refused, fifth slot waits |
-| 13. Local image build, base by digest, CLIs by version | `Containerfile`: `node:22.21.1-bookworm-slim@sha256:25b3eb23...`, claude-code 2.1.330, codex 0.171.0, bun 1.4.5, omp 19.1.0, playwright 1.65.1, pillow 12.3.0; `distill.py image` | base pulled by digest here; full build not finished (see Unverified) |
+The setup under review: rootful dockerd; the student container runs as uid 1000 with `--cap-drop=ALL`,
+`--security-opt no-new-privileges`, `--read-only`, tmpfs `/home` and `/tmp`, pids, memory and cpus limits, one
+bind mount (`/work`), and an `--internal` network. Probes ran from that container on the local daemon
+(docker 29.9.3, cgroup v1, default seccomp).
 
-## Verification
+| Path | Rootful result (live) | Rootless (podman, docker) | Same boundary? |
+|---|---|---|---|
+| Daemon socket | `/var/run/docker.sock`, `/run/docker.sock` and the containerd socket are absent in the container | Same | Yes |
+| Docker API over TCP on the gateway (2375, 2376) | Refused on this host (no TCP listener configured) | Not on the rootless network | Yes here, but it depends on the daemon config of the host |
+| Host services on the gateway address | A host service bound to `0.0.0.0:18090` answered at `172.18.0.1:18090` from the internal network, with no proxy hop and no log line. A service on `127.0.0.1` was refused | The gateway lives in the rootless network namespace, so host services are not on it (inferred, not run here) | **No**: design point 5 says every other host is refused and logged |
+| Other routes | `1.1.1.1:443` and the host's own address: `ENETUNREACH` | Same (internal network) | Yes |
+| Capabilities and privilege gain | `CapEff` and `CapBnd` 0, `NoNewPrivs` 1, `Seccomp` 2 | Same | Yes |
+| Kernel escape blast radius | `/proc/self/uid_map` is `0 0 4294967295`: container ids are host ids, so an escape to container root is host root | Container ids map to the user's subordinate range; an escape lands as the unprivileged user | **No** |
+| Bind mount ownership | A file the student created in `/work` is owned by host uid 1000, which on a multi-user host is another person's account | Owned by the running user (podman `keep-id`) | **No** |
+| Mounts | Only `/work`; root filesystem read-only | Same | Yes |
 
-| Command | Result |
+Verdict: a rootful daemon does not meet the same boundary. Two gaps are open by design of the rootful bridge,
+and per-host firewall rules or `userns-remap` would be needed to close them. `distill.py` cannot set those up
+or check them. `find_runtime()` keeps refusing, and the error now names the reason. Live: `distill.py trial`
+on this daemon exits 1 with that message and creates no iteration.
+
+## Codex decision
+
+Inside the hardened container, `codex sandbox -c sandbox_mode="workspace-write" -- sh -c ...` (codex-cli 0.171.0)
+exits 1 with `bwrap: No permissions to create a new namespace`. The same happens under the default docker profile
+without the hardening flags. Codex workspace-write uses bubblewrap, which needs unprivileged user namespaces, and the
+container's seccomp profile denies them. The only way around is `--dangerously-bypass-approvals-and-sandbox` or
+`danger-full-access`, which the design forbids. Decision: withdraw the adapter and drop codex from the image.
+Under rootless podman's default seccomp profile, the result is unverified (no podman here).
+
+## opencode student
+
+- `opencode run --dir /work --format json --model <provider/model> "<prompt>"`, with no `--auto`. In
+  `run.ts` at v1.19.6, a request that would ask is auto-rejected unless `--auto` is given.
+- `OPENCODE_PERMISSION` allowlist: read, edit, glob, grep, list, bash, todowrite and todoread are allowed. Everything
+  else asks and is therefore rejected. external_directory, webfetch, websearch, skill and question are denied.
+- `OPENCODE_DISABLE_AUTOUPDATE`, `_MODELS_FETCH`, `_LSP_DOWNLOAD`, `_CLAUDE_CODE`, `_DEFAULT_PLUGINS`,
+  `_TERMINAL_TITLE` set. Provider config arrives as `OPENCODE_CONFIG_CONTENT` through the 0600 env file.
+- Live trial (test image: the pinned base plus opencode-linux-x64 1.19.6 and the adapters; run with
+  `launch_trial` and `finish_trial` from `distill.py`, the rootless gate bypassed for the test only):
+  - stub OpenAI-compatible server on host `127.0.0.1:18555`, which the container can reach only through the proxy;
+  - proxy log: 3 `ALLOWED POST 127.0.0.1:18555`, `REFUSED CONNECT registry.npmjs.org:443`,
+    `REFUSED CONNECT github.com:443` (opencode's own fetches, refused and logged);
+  - the student called `write`, `/work/hello.txt` holds `hi`, final text `DONE`, exit 0;
+  - `extract_session.py` detected format `opencode`: 1 tool call, 0 errors, files written `/work/hello.txt`;
+  - `run.sh` holds the key name `OPENCODE_CONFIG_CONTENT` and no value.
+
+## Acceptance list, rerun on `60e6790`
+
+| Check | Result |
 |---|---|
-| Quality job steps of `prompt-orchestrator-ci.yml` (generated integrations, `validate_skills.py`, `validate_packs.py`, `generate_installers.py --check`, `shellcheck -s bash install/install.sh`, the unit test list with `/usr/bin` first on PATH) | All pass on `60a803f`. PowerShell parse step not run (no pwsh here); the pack adds no `.ps1` |
-| `check.py rules` | 21 rules, every gate rule has a checker |
-| `check.py prose`, `attribution`, `secrets`, `unicode`, `commits`, `models` on `origin/master..60a803f` | 0 gate findings each. 63 prose advisories, all on pre-existing lines of `prompt-orchestrator/README.md` |
-| `python3 -B -m unittest discover -s tests -t tests` in the skill folder | 30 tests, OK |
-| `python3 -m py_compile` on every `.py` in the pack | OK |
-| `bash -n` and `shellcheck -s bash` (0.11.0) on the three adapters | OK |
-| Own scan of `packs/skill-distill`: em dash outside code fences, hidden, bidi and control characters | 0 findings |
-| `packs install skill-distill` then `packs remove` in a temporary HOME, tools claude, codex, opencode, cursor, gemini, mode skills and mode mcp | Exit 0 each; file list and hashes of HOME identical before install and after removal in both modes |
-| Live check on a local rootful docker daemon (test-only: the rootless gate was bypassed by building `Runtime` directly, with the pinned base image and a probe command) | Points 3, 5, 7 and 8 behave as designed; this run found and fixed a proxy bug (plain HTTP blocked on a buffered peek) |
+| Quality job of `prompt-orchestrator-ci.yml` (generated integrations, `validate_skills.py`, `validate_packs.py`, `generate_installers.py --check`, `shellcheck -s bash install/install.sh`, unit test list with `/usr/bin` first on PATH) | All pass. PowerShell parse step not run (no pwsh here); the pack has no `.ps1` |
+| Gate: `check.py rules`, `prose`, `attribution`, `secrets`, `unicode`, `commits`, `models` on `origin/master..60e6790` | 21 rules; 0 gate findings in each check; 63 prose advisories, none in `packs/skill-distill` (all on pre-existing README lines) |
+| Pack unit tests (`tests/test_distill.py`) | 33 tests, OK (adds codex refusal, no bypass flag on adapter command lines, opencode parser) |
+| `python3 -m py_compile` on each `.py` in the pack | OK |
+| `bash -n` and `shellcheck -s bash` on `claude.sh`, `omp.sh`, `opencode.sh` | OK |
+| Own scan of `packs/skill-distill` for em dash outside code fences, hidden, bidi and control characters | 0 findings |
+| `packs install` then `packs remove` in a temporary HOME, tools claude, codex, opencode, cursor, gemini, modes skills and mcp | Exit 0 each; HOME identical before install and after removal |
+| Live boundary check on the docker daemon (uid, empty /home and /tmp, read-only root, CapEff 0, NoNewPrivs 1, proxy allow 200 and refuse 403 with log, no direct route, stop then kill on timeout) | All as designed |
+| Live opencode trial | Pass (section above) |
+| Live refusals | `trial` on the rootful daemon exits 1 with the reason; `init --student codex:...` exits 1 |
 
 ## Unverified or open
 
-- **Rootless runtimes not run.** This container has no podman and only a rootful docker daemon. The proxy start in the
-  rootless network namespace (`podman unshare --rootless-netns`, and `nsenter -U --preserve-credentials -n -t <docker.pid>`
-  for rootless docker) is unverified. docs.podman.io and docs.docker.com did not resolve from this session.
-- **Gateway reachability on internal networks** was seen on rootful docker only (gateway `172.18.0.1` reachable,
-  no default route). On rootless podman and rootless docker it is unverified.
-- **Full image build not finished here.** The base image pulled by digest. `apt-get` inside the build could not resolve
-  deb.debian.org through this sandbox's network, so the npm, bun and Playwright layers were not built.
-- **Claude `--setting-sources ""`.** The CLI reference documents a comma-separated list; an empty value is documented
-  for the SDK option only (https://code.claude.com/docs/en/agent-sdk/claude-code-features). Marked unverified in the adapter.
-- **Codex inner sandbox.** `--sandbox workspace-write` uses bubblewrap and seccomp. Inside a container with all
-  capabilities dropped and no-new-privileges, the inner sandbox can fail to start. Not tested. Codex docs moved to
-  developers.openai.com, which did not resolve; flags were checked in the codex source at `8b2a4a40`.
-- **omp** needs bun 1.4.4 or later (package engines). Whether omp honours HTTPS_PROXY is not documented in the pages read.
-- **Rootless docker file ownership.** The container user maps to a subordinate uid, so `distill.py` opens the trial
-  folders with mode 0777 and 0666. Files the student creates may need a container to delete them.
-- `git archive` applies `export-ignore` and `export-subst` attributes of the start commit.
-- `--setup` runs on the host in the fresh workspace before the student starts (the user's own command on the user's own code).
-- The pack tests are outside the CI unit test list; CI does not run them.
+- Rootless podman and rootless docker were not run here. Open items there: the proxy in the rootless network namespace
+  (`podman unshare --rootless-netns`; `nsenter -U --preserve-credentials -n -t <docker.pid>`), the gateway
+  reachability, and that host services are not on the rootless gateway. docs.podman.io and docs.docker.com did not
+  resolve from this session.
+- Full image build not finished here: `apt-get` inside the build cannot resolve deb.debian.org in this sandbox. The base
+  image pulls by digest; opencode, codex and the base image were tested from host-installed packages.
+- Claude `--setting-sources ""`: an empty value is documented for the SDK option only.
+- omp and HTTPS_PROXY: not documented in the pages read; not tested live (bun is needed and was not installed here).
+- Rootless docker file ownership and the 0777 workaround, `git archive` export attributes, and host-side `--setup`
+  stand as in round 1.
 
 ## Decisions taken without asking
 
-- Rootful docker and rootful podman are refused (design point 1 reads "rootless").
-- `adapters/README.md` got edits beyond the listed SKILL.md and template edits: its run text named tmux and
-  `STUDENT_ARGS` appended verbatim, which contradicted design points 1 and 10. Recorded in NOTICE.
-- SKILL.md step 1 no longer runs the student harness on the host; it uses a one-trial smoke run through the container runner.
-- The stop rule follows `--max-iters` (default 3); "3 in a row with no improvement" applies only with a higher limit.
-- Secret values are given at trial time (`--env KEY=VALUE` or `--env KEY` from the host environment); `init --env` records key names only.
-- Each adapter refuses to start unless `SKILL_DISTILL_CONTAINER=1` and the working folder is `/work`.
-
-QUESTION FOR THE LEADER: Rootful docker hosts cannot run trials with this pack. Keep refusing them, or accept a rootful daemon when the container itself runs as uid 1000 with all capabilities dropped? Recommended answer: keep refusing; rootless podman is the documented path.
-
-QUESTION FOR THE LEADER: If the codex inner sandbox fails inside the cap-dropped container, should codex trials stay unsupported, or may the codex adapter run with the container as its only boundary (which needs a bypass flag the design forbids)? Recommended answer: keep codex unsupported in that case and record it; no bypass flag.
-
-QUESTION FOR THE LEADER: Add `packs/skill-distill/skills/skill-distill/tests` to the CI unit test list in a separate PR that touches `.github/`? Recommended answer: yes, in a separate PR after this pack merges.
+- Rootful daemons stay refused (threat analysis above).
+- Codex is withdrawn as a student, rather than shipped as an adapter that always fails.
+- opencode gets an explicit `OPENCODE_PERMISSION` allowlist in place of its permissive defaults.
+- `extract_session.py` moves from verbatim to modified, for the opencode parser (NOTICE updated).
