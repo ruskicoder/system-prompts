@@ -22,7 +22,7 @@ PO_HARNESS_PY_MAJOR=3
 PO_HARNESS_PY_MINOR=11
 PO_HARNESS_DEFAULT=1
 PO_HARNESS_OPTIONS='subagent-model statusline hooks legacy-move'
-PO_PACKS='artex-defense claude-red-offense cyber-skills fable-method fable-thinking logo-design playwright-cli procable property-check rea reverse-skill'
+PO_PACKS='artex-defense claude-red-offense cyber-skills fable-method fable-thinking logo-design playwright-cli procable property-check rea reverse-skill skill-distill'
 
 # shellcheck disable=SC2034  # the L_* locations are read through po_expand
 po_init_locations() {
@@ -270,6 +270,12 @@ po_pack_get() {
         'reverse-skill:license') printf '%s' 'MIT' ;;
         'reverse-skill:payload') printf '%s' 'package' ;;
         'reverse-skill:sets') printf '%s' 'reverse-skill' ;;
+        'skill-distill:label') printf '%s' 'Skill distill' ;;
+        'skill-distill:description') printf '%s' 'A teacher loop that turns a good agent session into a skill for a chosen open model and harness, with every student trial run in a rootless container behind a host allowlist proxy.' ;;
+        'skill-distill:kind') printf '%s' 'skills' ;;
+        'skill-distill:license') printf '%s' 'MIT' ;;
+        'skill-distill:payload') printf '%s' '' ;;
+        'skill-distill:sets') printf '%s' 'skill-distill' ;;
         *) printf '' ;;
     esac
 }
@@ -500,6 +506,11 @@ po_set_get() {
         'reverse-skill:reverse-skill:count') printf '%s' '1' ;;
         'reverse-skill:reverse-skill:skills') printf '%s' 'reverse-skill' ;;
         'reverse-skill:reverse-skill:requires') printf '%s' '' ;;
+        'skill-distill:skill-distill:label') printf '%s' 'Skill distill' ;;
+        'skill-distill:skill-distill:description') printf '%s' 'The skill-distill skill with its container runner, harness adapters, session extractor, web capture script and student skill template.' ;;
+        'skill-distill:skill-distill:count') printf '%s' '1' ;;
+        'skill-distill:skill-distill:skills') printf '%s' 'skill-distill' ;;
+        'skill-distill:skill-distill:requires') printf '%s' '' ;;
         *) printf '' ;;
     esac
 }

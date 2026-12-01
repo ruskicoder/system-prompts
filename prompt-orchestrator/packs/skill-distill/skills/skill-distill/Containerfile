@@ -1,0 +1,46 @@
+# In-house file of the prompt-orchestrator skill-distill pack. Upstream skill-distill has no image;
+# its trials ran on the host in tmux. Build with `python3 scripts/distill.py image`.
+#
+# One image serves both containers: the student trial (harness CLIs) and the evidence run
+# (git, Python, Playwright Chromium for scripts/capture_web.py).
+# The base image is pinned by digest. Each harness CLI is pinned by an exact version.
+FROM docker.io/library/node:22.21.1-bookworm-slim@sha256:25b3eb23a00590b7499f2a2ce939322727fcce1b15fdd69754fcd09536a3ae2c
+
+ARG CLAUDE_CODE_VERSION=2.1.330
+ARG OPENCODE_VERSION=1.19.6
+ARG BUN_VERSION=1.4.5
+ARG OMP_VERSION=19.1.0
+ARG PLAYWRIGHT_VERSION=1.65.1
+ARG PILLOW_VERSION=12.3.0
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    NPM_CONFIG_UPDATE_NOTIFIER=false \
+    BUN_INSTALL=/opt/bun \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
+    PATH=/opt/venv/bin:/opt/bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates git libatomic1 python3 python3-venv procps \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN npm install -g --no-fund --no-audit \
+      "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+      "opencode-ai@${OPENCODE_VERSION}" \
+      "bun@${BUN_VERSION}" \
+ && npm cache clean --force
+
+RUN bun install -g "@oh-my-pi/pi-coding-agent@${OMP_VERSION}" \
+ && rm -rf /root/.bun/install/cache
+
+RUN python3 -m venv /opt/venv \
+ && /opt/venv/bin/pip install --no-cache-dir "playwright==${PLAYWRIGHT_VERSION}" "pillow==${PILLOW_VERSION}" \
+ && /opt/venv/bin/playwright install --with-deps chromium \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY adapters/claude.sh adapters/omp.sh adapters/opencode.sh /opt/skill-distill/adapters/
+COPY scripts/capture_web.py scripts/extract_session.py /opt/skill-distill/scripts/
+RUN chmod 0755 /opt/skill-distill/adapters/*.sh
+
+# uid 1000 is the "node" user of the base image. distill.py also passes --user 1000:1000.
+USER 1000:1000
+WORKDIR /work

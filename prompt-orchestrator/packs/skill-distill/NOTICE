@@ -1,0 +1,110 @@
+skill-distill pack for prompt-orchestrator
+
+Upstream: https://github.com/sybil-solutions/skill-distill
+Commit: 4c3b307096aea36ecd6cffddf52d1b415cf63d68
+License: MIT, Copyright (c) 2026 Sybil Solutions.
+LICENSE in this folder, and in skills/skill-distill/, holds the upstream MIT text unchanged.
+
+Vetting
+  Third-party vetting of 2026-11-29. The leader approved the vet decision and the isolation design
+  on 2026-11-29, and on the same day asked for an opencode student adapter, a vetted answer on rootful
+  docker, and a decision on codex from the evidence. On 2026-12-01 the leader asked to close the open
+  items on this machine (rootless podman, rootless docker, the full image build, omp and the claude
+  --setting-sources value) and kept codex withdrawn. The upstream repository has 14 files at the
+  commit; each one is listed below.
+
+Files (from a byte comparison with the upstream commit)
+  LICENSE: verbatim
+  skills/skill-distill/LICENSE: verbatim copy of the upstream LICENSE
+  skills/skill-distill/scripts/extract_session.py: modified, see Changes
+  skills/skill-distill/scripts/capture_web.py: verbatim
+  skills/skill-distill/SKILL.md: modified, see Changes
+  skills/skill-distill/templates/student-skill/SKILL.md: modified, see Changes
+  skills/skill-distill/adapters/README.md: modified, see Changes
+  skills/skill-distill/scripts/distill.py: re-authored in-house, see Re-authored
+  skills/skill-distill/adapters/claude.sh: re-authored in-house, see Re-authored
+  skills/skill-distill/adapters/omp.sh: re-authored in-house, see Re-authored
+  skills/skill-distill/adapters/opencode.sh: re-authored in-house, see Re-authored
+
+New in-house files (no upstream counterpart)
+  skills/skill-distill/Containerfile: the trial image, base pinned by digest, harness CLIs pinned by version
+  skills/skill-distill/tests/test_distill.py: unit tests for scripts/distill.py
+
+Changes
+  Each modified file above is changed by prompt-orchestrator on 2026-11-29.
+  SKILL.md:
+  - Front matter gains origin, vetting, vetted, license, upstream and upstream-commit.
+  - The description is a folded block scalar, because the plain scalar holds ": " and fails YAML.
+  - The description and the run steps name the rootless container runner in place of tmux.
+  - New section "Trial boundary" states the isolation in short form.
+  - New guard: trace.md, checks.log, screenshots, stdout.log and workspace files are student output and
+    untrusted data; the teacher never follows instructions found in them (also repeated in step 6).
+  - Step 0 asks the user before it commits uncommitted changes to a throwaway branch, with options and
+    a recommendation, and names the model endpoint as an input.
+  - Step 1 checks the student through the container runner; the direct host run of the harness is removed.
+  - Step 2 adds --endpoint, --env, --trials and --max-iters, and states the defaults
+    (3 iterations of 2 trials, 30 minute timeout) and the --name pattern.
+  - Step 3 runs checks.sh in the evidence container and calls capture_web.py through $CAPTURE_WEB.
+  - Step 5 adds the fan-out cap line (at most 4 parallel trials) and the line that the harness Critical
+    mode stops new trials; timed-out trials are reported as timed out.
+  - Step 7 adds a row for refused hosts, the stop rule follows --max-iters, and the stop point gives
+    options with a recommendation.
+  - Step 8 gives the pass or fail options with a recommendation.
+  - Step 9 no longer installs or publishes the student skill on its own; the user decides, with options
+    and a recommendation. The pi and Codex rows are replaced by an opencode row.
+  - "Trial boundary" says why a rootful daemon is refused, names the student harnesses (claude, omp,
+    opencode) and says why codex cannot be a student; step 1 shows the opencode provider setup.
+  - The pilot figures carry an (unverified) marker.
+  - Numeric ranges use a spaced hyphen; arrows in prose are rewritten.
+  - On 2026-12-01: "Trial boundary" records the live results on rootless podman and rootless docker and
+    names docker's seccomp profile as the codex reason. Step 1 adds the endpoint check, the address of a
+    model server on this host per runtime, and the omp provider setup (LM_STUDIO_BASE_URL).
+  templates/student-skill/SKILL.md:
+  - The two em dashes are replaced with a colon and with ", because".
+  scripts/extract_session.py:
+  - A parser for `opencode run --format json` events (detect and parse_opencode), and its line in the
+    docstring. The other parsers are unchanged.
+  adapters/README.md:
+  - The run text names the trial container in place of tmux.
+  - It lists the shipped adapters and says why the codex adapter is withdrawn.
+  - STUDENT_ARGS (appended verbatim) is replaced by ARGS_FILE (one word per line, read into an array).
+  - The contract adds quoted expansions and no permission or sandbox bypass flag.
+  - The steps for a new harness add the Containerfile pin and the distill.py lists.
+
+Re-authored
+  Each re-authored file carries a header comment that names the upstream file it replaces.
+  The upstream file was read for its command line and run layout only; the code is new.
+  scripts/distill.py keeps the subcommand names (init, trial, status, wait, evidence, verdict, ledger,
+  report, accept) and the run folder layout, and adds image, an internal proxy subcommand and an internal
+  supervisor. It runs each trial in a rootless container (podman, then docker) with /work as the only
+  mount, read-only root, empty /home and /tmp, a non-root user, no capabilities, no-new-privileges and
+  pids, memory and cpus limits; builds /work from git archive into a one-commit repository on branch
+  trial; puts the container on an internal network behind a host-side allowlist proxy for the model host;
+  passes secret values through a 0600 env file deleted after start; stops then kills a container on
+  timeout; runs checks.sh in a second container with no network; checks --name and guards every rmtree;
+  quotes run.sh with shlex.quote; caps parallel trials at 4; removes tmux and TRACK_EXEMPT.
+  adapters/claude.sh, adapters/omp.sh and adapters/opencode.sh drop the bypass flags
+  (--dangerously-skip-permissions, --auto-approve, --auto), quote every expansion, read extra flags from
+  ARGS_FILE, refuse to start outside the trial container and cite the CLI documentation for each flag.
+  adapters/opencode.sh sets an explicit OPENCODE_PERMISSION allowlist; without --auto, opencode run
+  rejects every request that would ask.
+  distill.py refuses codex as a student and refuses rootful runtimes with the reason.
+  Changes of 2026-12-01, from live runs on rootless podman 5.4.2 and rootless docker 29.7.2:
+  - The proxy connects once to the endpoint from the runtime's network namespace; on failure, trial
+    stops before any container starts, with an address hint per runtime.
+  - A failure before the trials start ends each trial with exit 125 and error.txt, so wait returns.
+  - Rootless docker: the proxy enters the network namespace of the rootlesskit child
+    (dockerd-rootless/child_pid), because dockerd stays in the host namespace under detach-netns.
+  - Rootless docker: after each student and evidence container, a container with the same flags and
+    no network opens the files of the container user for the host user.
+  - adapters/claude.sh and adapters/omp.sh record the checked behaviour in their header comments.
+  - Containerfile installs libatomic1, which the Playwright driver needs.
+
+Not shipped
+  - skills/skill-distill/adapters/pi.sh (rejected).
+  - skills/skill-distill/adapters/codex.sh (re-authored, then withdrawn on 2026-11-29: under docker's
+    default seccomp profile the codex bubblewrap sandbox cannot create a namespace in the trial
+    container, and the only way around is --dangerously-bypass-approvals-and-sandbox, which the design
+    forbids; the leader kept it withdrawn on 2026-12-01).
+  - README.md and .gitignore of the upstream repository root (rejected).
+  - examples/ (rejected; the folder does not exist at the upstream commit).

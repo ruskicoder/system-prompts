@@ -214,6 +214,7 @@ packs per set. `packs/README.md` describes pack format v1, including the optiona
 | `property-check` | skills | 1 | A six-property procedure for logic-heavy code and a standalone state-machine checker that explores every reachable state (MIT) |
 | `rea` | skills | 2 | The rea reverse engineering MCP server and its skill (MIT), with Frida as the add-on set `rea-frida` |
 | `reverse-skill` | package | 1 | A routing package for reverse engineering, CTF and penetration testing work with case gates and tool bootstrap (MIT) |
+| `skill-distill` | skills | 1 | A teacher loop that distills a good agent session into a skill for a chosen open model and harness, with each student trial in a rootless container behind a host allowlist proxy (MIT) |
 
 `bash install/install.sh packs list` prints each set with its skill count and description. For an
 installed set, the list adds the install mode, `[mcp]` or `[skills]`.
