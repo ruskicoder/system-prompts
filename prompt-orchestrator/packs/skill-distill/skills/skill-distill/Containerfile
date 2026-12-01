@@ -20,7 +20,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH=/opt/venv/bin:/opt/bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates git python3 python3-venv procps \
+ && apt-get install -y --no-install-recommends ca-certificates git libatomic1 python3 python3-venv procps \
  && rm -rf /var/lib/apt/lists/*
 
 RUN npm install -g --no-fund --no-audit \

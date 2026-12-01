@@ -8,7 +8,9 @@ LICENSE in this folder, and in skills/skill-distill/, holds the upstream MIT tex
 Vetting
   Third-party vetting of 2026-11-29. The leader approved the vet decision and the isolation design
   on 2026-11-29, and on the same day asked for an opencode student adapter, a vetted answer on rootful
-  docker, and a decision on codex from the evidence. The upstream repository has 14 files at the
+  docker, and a decision on codex from the evidence. On 2026-12-01 the leader asked to close the open
+  items on this machine (rootless podman, rootless docker, the full image build, omp and the claude
+  --setting-sources value) and kept codex withdrawn. The upstream repository has 14 files at the
   commit; each one is listed below.
 
 Files (from a byte comparison with the upstream commit)
@@ -54,6 +56,9 @@ Changes
     opencode) and says why codex cannot be a student; step 1 shows the opencode provider setup.
   - The pilot figures carry an (unverified) marker.
   - Numeric ranges use a spaced hyphen; arrows in prose are rewritten.
+  - On 2026-12-01: "Trial boundary" records the live results on rootless podman and rootless docker and
+    names docker's seccomp profile as the codex reason. Step 1 adds the endpoint check, the address of a
+    model server on this host per runtime, and the omp provider setup (LM_STUDIO_BASE_URL).
   templates/student-skill/SKILL.md:
   - The two em dashes are replaced with a colon and with ", because".
   scripts/extract_session.py:
@@ -84,11 +89,22 @@ Re-authored
   adapters/opencode.sh sets an explicit OPENCODE_PERMISSION allowlist; without --auto, opencode run
   rejects every request that would ask.
   distill.py refuses codex as a student and refuses rootful runtimes with the reason.
+  Changes of 2026-12-01, from live runs on rootless podman 5.4.2 and rootless docker 29.7.2:
+  - The proxy connects once to the endpoint from the runtime's network namespace; on failure, trial
+    stops before any container starts, with an address hint per runtime.
+  - A failure before the trials start ends each trial with exit 125 and error.txt, so wait returns.
+  - Rootless docker: the proxy enters the network namespace of the rootlesskit child
+    (dockerd-rootless/child_pid), because dockerd stays in the host namespace under detach-netns.
+  - Rootless docker: after each student and evidence container, a container with the same flags and
+    no network opens the files of the container user for the host user.
+  - adapters/claude.sh and adapters/omp.sh record the checked behaviour in their header comments.
+  - Containerfile installs libatomic1, which the Playwright driver needs.
 
 Not shipped
   - skills/skill-distill/adapters/pi.sh (rejected).
-  - skills/skill-distill/adapters/codex.sh (re-authored, then withdrawn on 2026-11-29: inside the trial
-    container the codex bubblewrap sandbox cannot create a namespace, and the only way around is
-    --dangerously-bypass-approvals-and-sandbox, which the design forbids).
+  - skills/skill-distill/adapters/codex.sh (re-authored, then withdrawn on 2026-11-29: under docker's
+    default seccomp profile the codex bubblewrap sandbox cannot create a namespace in the trial
+    container, and the only way around is --dangerously-bypass-approvals-and-sandbox, which the design
+    forbids; the leader kept it withdrawn on 2026-12-01).
   - README.md and .gitignore of the upstream repository root (rejected).
   - examples/ (rejected; the folder does not exist at the upstream commit).

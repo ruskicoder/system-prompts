@@ -13,6 +13,12 @@
 # MODEL takes the provider/id form, for example local/deepseek-v4.1-flash. Provider keys arrive
 # through `distill.py trial --env`, for example OPENAI_API_KEY
 # (https://github.com/can1357/oh-my-pi/blob/c1d4e56d48b49a88e1fc093845e50067fe88ba55/docs/environment-variables.md).
+# Checked live on 2026-12-01 in the trial container with omp 19.1.0 (src/config/model-registry.ts and
+# src/utils/fetch-timeout.ts of the package):
+#   LM_STUDIO_BASE_URL registers the lm-studio provider (openai-completions API) for any
+#   OpenAI-compatible server, so MODEL is lm-studio/<id>. Model discovery falls back to /v1/models.
+#   Bun's fetch honours HTTPS_PROXY and HTTP_PROXY with an http:// proxy; the proxy log showed each
+#   request, and omp's catalog hosts were refused.
 set -uo pipefail
 if [ "${SKILL_DISTILL_CONTAINER:-}" != 1 ] || [ "$PWD" != /work ]; then
   echo "omp.sh runs only inside the skill-distill trial container" >&2

@@ -91,6 +91,16 @@ DEFAULT_ITERATIONS = 3
 DEFAULT_TIMEOUT_MIN = 30.0
 MAX_PARALLEL = 4
 EVIDENCE_TIMEOUT_S = 1800
+# The proxy runs in the rootless runtime's network namespace, where a model server on this host is not
+# always at the host's own address (live tests of 2026-12-01, podman 5.4.2 with pasta).
+HOST_ENDPOINT_HINT = {
+    "podman": "With pasta, the namespace holds a copy of the host's LAN address, so that address does not "
+              "reach this host. A model server on this host is at 169.254.1.2 (podman's "
+              "host.containers.internal) and must listen on a non-loopback address. Use 169.254.1.2 in "
+              "--endpoint and in the provider base URL (SKILL.md, step 0).",
+    "docker": "A model server on this host must listen on its LAN address, and --endpoint and the provider "
+              "base URL must name that address (SKILL.md, step 0).",
+}
 SETUP_TIMEOUT_S = 1800
 STOP_GRACE_S = 10
 CONTAINER_UID = "1000"
@@ -294,7 +304,13 @@ def netns_prefix(rt: Runtime) -> list[str]:
     """
     if rt.kind == "podman":
         return [rt.cmd, "unshare", "--rootless-netns"]
-    pid_file = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "docker.pid"
+    # The rootlesskit child holds the bridge networks. With detach-netns (rootlesskit 2), dockerd itself
+    # stays in the host network namespace, so docker.pid is only the fallback for older layouts
+    # (live test of 2026-12-01, docker 29.7.2).
+    runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+    pid_file = runtime_dir / "dockerd-rootless" / "child_pid"
+    if not pid_file.exists():
+        pid_file = runtime_dir / "docker.pid"
     try:
         pid = pid_file.read_text().strip()
     except OSError as e:
@@ -510,6 +526,17 @@ def open_for_container_user(rt: Runtime, path) -> None:
                 os.chmod(p, os.lstat(p).st_mode | 0o666)
 
 
+def release_for_host(rt: Runtime, path, image: str) -> None:
+    """Rootless docker: files the container user made belong to a subordinate uid, and a 0755 folder
+    among them blocks the host user from deleting the run. A second container, as the same uid with
+    the same flags and no network, opens what that uid owns (live test of 2026-12-01)."""
+    if rt.kind != "docker":
+        return
+    run_group([rt.cmd, "run", "--rm", "--network", "none", *common_flags(rt), *mount(rt, path, "/x", "rw"),
+               image, "find", "/x", "!", "-type", "l", "-user", CONTAINER_UID, "-exec", "chmod", "a+rwX", "{}", "+"],
+              600)
+
+
 # ---------------------------------------------------------------- allowlist proxy
 
 def parse_hostport(value: str, default_port: int | None = None) -> tuple[str, int | None]:
@@ -631,9 +658,20 @@ class ProxyServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
         super().__init__((bind, port), ProxyHandler)
 
 
+def reach(entries: list[tuple[str, int | None]]) -> str:
+    """Connect once to each allowed endpoint from where the proxy runs. Returns REACH OK or the first failure."""
+    for host, port in entries:
+        try:
+            socket.create_connection((host, port or 443), timeout=5).close()
+        except OSError as e:
+            return f"UNREACHABLE {host}:{port or 443} {type(e).__name__}: {e}"
+    return "REACH OK"
+
+
 def cmd_proxy(a) -> None:
     server = ProxyServer(a.bind, a.port, a.allow, a.log)
     print(f"LISTEN {server.server_address[1]}", flush=True)
+    print(reach(server.allowlist.entries), flush=True)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     server.serve_forever()
 
@@ -700,13 +738,14 @@ def launch_trial(rt: Runtime, cfg: dict, run: Path, n: int, t: Path, values: dic
     return name
 
 
-def finish_trial(rt: Runtime, t: Path, name: str, timeout_s: float) -> None:
+def finish_trial(rt: Runtime, t: Path, name: str, timeout_s: float, image: str | None = None) -> None:
     code, timed_out = wait_container(rt, name, timeout_s, t / "stdout.log")
     if timed_out:
         (t / "timed_out").write_text(f"{now()} after {timeout_s:.0f} s\n")
+    rt("rm", "-f", name, timeout=120)
+    release_for_host(rt, t / "workspace", image or image_tag())
     (t / "exit_code").write_text(f"{code}\n")
     (t / "ended_at").write_text(now() + "\n")
-    rt("rm", "-f", name, timeout=120)
     trace = t / "workspace" / ".distill" / "trace"
     if trace.is_dir() and not trace.is_symlink():
         safe_copy(trace, t / "trace", keep_symlinks=False)
@@ -735,6 +774,10 @@ def supervise(run: Path, n: int, values: dict[str, str], endpoint: str, rt: Runt
         first = proxy.stdout.readline().split()
         if len(first) != 2 or first[0] != "LISTEN":
             raise DistillError("the allowlist proxy did not start")
+        reached = proxy.stdout.readline().strip()
+        if reached != "REACH OK":
+            raise DistillError(f"the proxy cannot reach the model endpoint {endpoint} from the {rt.kind} network "
+                               f"namespace ({reached}). {HOST_ENDPOINT_HINT[rt.kind]}")
         host = f"[{gateway}]" if ":" in gateway else gateway
         proxy_url = f"http://{host}:{first[1]}"
         timeout_s = float(cfg["timeout_min"]) * 60
@@ -743,7 +786,7 @@ def supervise(run: Path, n: int, values: dict[str, str], endpoint: str, rt: Runt
             try:
                 with Slot():
                     name = launch_trial(rt, cfg, run, n, t, values, net, proxy_url, image)
-                    finish_trial(rt, t, name, timeout_s)
+                    finish_trial(rt, t, name, timeout_s, image)
             except BaseException as e:  # noqa: BLE001 - record every failure in the trial folder
                 (t / "exit_code").write_text("125\n")
                 (t / "error.txt").write_text(f"{type(e).__name__}: {e}\n")
@@ -753,6 +796,13 @@ def supervise(run: Path, n: int, values: dict[str, str], endpoint: str, rt: Runt
             th.start()
         for th in threads:
             th.join()
+    except BaseException as e:
+        # A failure before the trials start: end each trial with the reason, so `wait` returns.
+        for t in trial_dirs(run, n):
+            if not done(t):
+                (t / "exit_code").write_text("125\n")
+                (t / "error.txt").write_text(f"{type(e).__name__}: {e}\n")
+        raise
     finally:
         values.clear()
         kill_group(proxy)
@@ -958,6 +1008,8 @@ def collect(rt: Runtime, run: Path, ws: Path, out: Path, checks: Path, trace: Pa
     else:
         code, timed_out = wait_container(rt, name, EVIDENCE_TIMEOUT_S, out / "container.log")
         rt("rm", "-f", name, timeout=120)
+        release_for_host(rt, work_copy, image_tag())
+        release_for_host(rt, out, image_tag())
         if timed_out:
             (out / "checks.log").write_text(f"checks.sh timed out after {EVIDENCE_TIMEOUT_S} s (stopped, then killed)")
             result = 124

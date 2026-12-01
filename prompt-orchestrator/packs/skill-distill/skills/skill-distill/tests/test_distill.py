@@ -344,6 +344,24 @@ class TimeoutTests(Base):
         self.assertEqual("timed out", distill.state(t))
         self.assertTrue(distill.done(t))
 
+    def test_docker_release_opens_container_files_for_host(self):
+        os.environ["SKILL_DISTILL_RUNTIME_KIND"] = "docker"
+        rt = distill.find_runtime()
+        t = self.tmp / "iters" / "01" / "t1"
+        (t / "workspace" / ".distill" / "trace").mkdir(parents=True)
+        distill.finish_trial(rt, t, "sd-x-i01-t1", 5, "img:tag")
+        argvs = [c["argv"] for c in self.calls()]
+        rm = argvs.index(["rm", "-f", "sd-x-i01-t1"])
+        release = [i for i, a in enumerate(argvs) if a[:1] == ["run"] and "find" in a]
+        self.assertEqual(1, len(release))
+        a = argvs[release[0]]
+        self.assertLess(rm, release[0])
+        self.assertEqual(["--network", "none"], a[a.index("--network"):][:2])
+        self.assertIn("--cap-drop=ALL", a)
+        self.assertEqual(["img:tag", "find", "/x", "!", "-type", "l", "-user", "1000",
+                          "-exec", "chmod", "a+rwX", "{}", "+"], a[a.index("img:tag"):])
+        self.assertTrue(a[a.index("-v") + 1].endswith("/workspace:/x:rw"))
+
     def test_host_children_die_as_a_group(self):
         r = distill.run_group(["bash", "-c", "sleep 300 & echo $!; wait"], 1)
         self.assertEqual(124, r.returncode)
@@ -494,14 +512,19 @@ class FlagTests(SecretTests):
             t.mkdir(parents=True)
             distill.stage_trial(cfg, it, t, "prompt\n")
         os.environ["STUB_EXIT"] = "0"
-        distill.supervise(run, 1, {"SECRET_TOKEN": "x"}, "api.example.com", rt=distill.find_runtime())
+        model = socket.socket()
+        model.bind(("127.0.0.1", 0))
+        model.listen()
+        self.addCleanup(model.close)
+        endpoint = f"127.0.0.1:{model.getsockname()[1]}"
+        distill.supervise(run, 1, {"SECRET_TOKEN": "x"}, endpoint, rt=distill.find_runtime())
         argvs = [c["argv"] for c in self.calls()]
         net = f"sd-{distill.run_id(run)}-i01"
         self.assertIn(["network", "create", "--internal", net], argvs)
         self.assertIn(["network", "rm", net], argvs)
         unshare = [a for a in argvs if a[:2] == ["unshare", "--rootless-netns"]]
         self.assertEqual(1, len(unshare))
-        self.assertEqual(["--allow", "api.example.com"], unshare[0][unshare[0].index("--allow"):][:2])
+        self.assertEqual(["--allow", endpoint], unshare[0][unshare[0].index("--allow"):][:2])
         starts = [c for c in self.calls() if c["argv"][:1] == ["run"]]
         self.assertEqual(2, len(starts))
         for c in starts:
@@ -513,6 +536,46 @@ class FlagTests(SecretTests):
             self.assertRegex(proxy, r"^HTTPS_PROXY=http://127\.0\.0\.1:\d+$")
         for k in (1, 2):
             self.assertEqual("exit 0", distill.state(it / f"t{k}"))
+
+    def test_docker_netns_prefers_rootlesskit_child(self):
+        rt = distill.Runtime("docker", "docker")
+        saved = os.environ.get("XDG_RUNTIME_DIR")
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["XDG_RUNTIME_DIR"] = d
+            try:
+                Path(d, "docker.pid").write_text("111\n")
+                self.assertEqual(["nsenter", "-U", "--preserve-credentials", "-n", "-t", "111"],
+                                 distill.netns_prefix(rt))
+                Path(d, "dockerd-rootless").mkdir()
+                Path(d, "dockerd-rootless", "child_pid").write_text("222")
+                self.assertEqual("222", distill.netns_prefix(rt)[-1])
+            finally:
+                if saved is None:
+                    del os.environ["XDG_RUNTIME_DIR"]
+                else:
+                    os.environ["XDG_RUNTIME_DIR"] = saved
+
+    def test_supervise_refuses_unreachable_endpoint_and_ends_trials(self):
+        run = self.init_run(env=())
+        cfg = distill.load(run)
+        it = distill.iter_dir(run, 1)
+        shutil.copytree(run / "skill", it / "skill")
+        t = it / "t1"
+        t.mkdir(parents=True)
+        distill.stage_trial(cfg, it, t, "prompt\n")
+        closed = socket.socket()
+        closed.bind(("127.0.0.1", 0))
+        port = closed.getsockname()[1]
+        closed.close()
+        with self.assertRaises(SystemExit) as cm:
+            distill.supervise(run, 1, {}, f"127.0.0.1:{port}", rt=distill.find_runtime())
+        self.assertIn("cannot reach the model endpoint", str(cm.exception))
+        self.assertIn("169.254.1.2", str(cm.exception))
+        argvs = [c["argv"] for c in self.calls()]
+        self.assertFalse([a for a in argvs if a[:1] == ["run"]])
+        self.assertIn(["network", "rm", f"sd-{distill.run_id(run)}-i01"], argvs)
+        self.assertEqual("exit 125", distill.state(t))
+        self.assertIn("cannot reach", (t / "error.txt").read_text())
 
     def test_evidence_container_flags(self):
         run = self.init_run(env=())

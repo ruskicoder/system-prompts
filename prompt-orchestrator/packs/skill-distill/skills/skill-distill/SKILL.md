@@ -40,9 +40,16 @@ The student reaches host services that listen on all addresses through the inter
 without the proxy and without a log line. The container's uid map is the host's, so a kernel escape lands
 as host root and files in `/work` belong to host uid 1000.
 
+On 2026-12-01, live trials passed on rootless podman 5.4.2 (pasta) and on rootless docker 29.7.2
+(rootlesskit with slirp4netns). On both, the student container got `ENETUNREACH` for the internet, the
+host's LAN address and podman's host address. The gateway refused a host service that listens on all
+addresses. The container's uid map lands on the user and the user's subordinate range. Under rootless
+docker, files the student writes belong to a subordinate uid. After each container, `distill.py` opens
+those files for you, so you can read and delete the run.
+
 The student harnesses are `claude`, `omp` and `opencode`. For a reference session, codex logs still work.
-Codex cannot be a student, because its bubblewrap sandbox cannot create a namespace inside the container,
-and the only way around is a bypass flag.
+Codex cannot be a student. Under docker's default seccomp profile, its bubblewrap sandbox cannot create a
+namespace inside the container (tested on 2026-11-29 and 2026-12-01), and the only way around is a bypass flag.
 
 - The student sees only `/work`: a fresh repository with one commit (the starting state) on branch `trial`,
   with no history, no remote and no reflog. `/home` and `/tmp` are empty, and the root filesystem is read-only.
@@ -95,6 +102,21 @@ python3 scripts/distill.py trial runs/smoke -k 1 && python3 scripts/distill.py w
 
 Wrong model id, missing key, a refused host (see `iters/01/proxy.log`), or a server that is down will
 otherwise look like a skill failure. Never run the student harness on the host to test it.
+
+Before the trials start, the proxy connects once to the endpoint from the runtime's network namespace. If
+that fails, `trial` ends each trial with exit 125, and `error.txt` names the reason. For a model server on
+this host, use these addresses in `--endpoint` and in the provider base URL:
+
+| runtime | address of this host |
+|---|---|
+| rootless podman with pasta | `169.254.1.2`. The namespace holds a copy of the host's LAN address, so that address does not reach this host |
+| rootless docker | the host's LAN address |
+
+On both runtimes, the model server must listen on a non-loopback address.
+
+For omp with an OpenAI-compatible server, pass `init --env LM_STUDIO_BASE_URL` and give the value at
+trial time, for example `http://llm.lan:8000/v1`. The student is `omp:lm-studio/<model>`. omp 19.1.0 reads
+the model list from `/api/v0/models` or from `/v1/models`.
 
 For opencode with an open-weight model behind an OpenAI-compatible server, the provider goes in
 `OPENCODE_CONFIG_CONTENT` (one line of JSON, shown in `adapters/opencode.sh`). Pass the key name with

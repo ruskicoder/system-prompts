@@ -8,8 +8,10 @@
 #   --setting-sources, --strict-mcp-config: https://code.claude.com/docs/en/cli-reference
 #   dontAsk denies each call that would prompt: https://code.claude.com/docs/en/headless
 #   An empty setting source list loads no user, project or local settings. The SDK documents the
-#   empty list at https://code.claude.com/docs/en/agent-sdk/claude-code-features; the CLI page does
-#   not document the empty value (unverified for the CLI).
+#   empty list at https://code.claude.com/docs/en/agent-sdk/claude-code-features. For the CLI, the
+#   flag parser returns an empty list for "" (read in the 2.1.317 and 2.1.330 builds on 2026-12-01).
+#   In a live trial with 2.1.330, a project .claude/settings.json that denies Write did not apply with
+#   --setting-sources "", and did apply with --setting-sources project.
 #   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC and DISABLE_AUTOUPDATER: https://code.claude.com/docs/en/env-vars
 #   HTTPS_PROXY: https://code.claude.com/docs/en/network-config
 # An open model behind an Anthropic-compatible endpoint takes ANTHROPIC_BASE_URL and
