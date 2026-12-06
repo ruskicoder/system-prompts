@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "archify",
+  "label": "Archify",
+  "description": "Package for validated, interactive standalone HTML diagrams with SVG export, Mermaid input, one-page explainers and repository Code Analysis, pinned to archify v3.3.4.",
+  "kind": "package",
+  "license": "Apache-2.0",
+  "upstream": "https://github.com/tt-a1i/archify",
+  "upstream_commit": "0bca221f87be336615c56f1e93dcb16a038e5ec7",
+  "vetting": {"status": "passed", "vetted": "2026-12-06"},
+  "sets": [
+    {
+      "id": "archify",
+      "label": "Archify",
+      "description": "Entry skill that points the agent at the installed archify package and says when to use it instead of the core draw.io diagram skill.",
+      "skills": ["archify"]
+    }
+  ],
+  "package": {"payload": "package"}
+}

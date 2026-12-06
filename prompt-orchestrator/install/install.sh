@@ -22,7 +22,7 @@ PO_HARNESS_PY_MAJOR=3
 PO_HARNESS_PY_MINOR=11
 PO_HARNESS_DEFAULT=1
 PO_HARNESS_OPTIONS='subagent-model statusline hooks legacy-move'
-PO_PACKS='artex-defense claude-red-offense cyber-skills fable-method fable-thinking icm-architect logo-design playwright-cli procable property-check rea reverse-skill skill-distill'
+PO_PACKS='archify artex-defense claude-red-offense cyber-skills fable-method fable-thinking icm-architect logo-design playwright-cli procable property-check rea reverse-skill skill-distill'
 
 # shellcheck disable=SC2034  # the L_* locations are read through po_expand
 po_init_locations() {
@@ -204,6 +204,12 @@ po_harness_option_label() {
 }
 po_pack_get() {
     case "$1:$2" in
+        'archify:label') printf '%s' 'Archify' ;;
+        'archify:description') printf '%s' 'Package for validated, interactive standalone HTML diagrams with SVG export, Mermaid input, one-page explainers and repository Code Analysis, pinned to archify v3.3.4.' ;;
+        'archify:kind') printf '%s' 'package' ;;
+        'archify:license') printf '%s' 'Apache-2.0' ;;
+        'archify:payload') printf '%s' 'package' ;;
+        'archify:sets') printf '%s' 'archify' ;;
         'artex-defense:label') printf '%s' 'ARTEX defense' ;;
         'artex-defense:description') printf '%s' 'Detection, validation and hardening for ARTEX autonomous attacks on assets the reader owns or is authorized to defend, with no ARTEX code, no agent prompts and no attack tooling in the pack.' ;;
         'artex-defense:kind') printf '%s' 'skills' ;;
@@ -287,6 +293,11 @@ po_pack_get() {
 }
 po_set_get() {
     case "$1:$2:$3" in
+        'archify:archify:label') printf '%s' 'Archify' ;;
+        'archify:archify:description') printf '%s' 'Entry skill that points the agent at the installed archify package and says when to use it instead of the core draw.io diagram skill.' ;;
+        'archify:archify:count') printf '%s' '1' ;;
+        'archify:archify:skills') printf '%s' 'archify' ;;
+        'archify:archify:requires') printf '%s' '' ;;
         'artex-defense:artex-defense:label') printf '%s' 'ARTEX defense' ;;
         'artex-defense:artex-defense:description') printf '%s' 'The skill detecting-artex-autonomous-attacks with Sigma and Suricata rules, indicators, a host-triage script, an offline rule test harness and a security analysis.' ;;
         'artex-defense:artex-defense:count') printf '%s' '1' ;;

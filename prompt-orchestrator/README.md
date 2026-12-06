@@ -204,6 +204,7 @@ packs per set. `packs/README.md` describes pack format v1, including the optiona
 | Pack | Kind | Sets | Content |
 |---|---|---|---|
 | `artex-defense` | skills | 1 | Detection, validation and hardening against ARTEX autonomous attacks, with Sigma and Suricata rules, indicators, a host triage script, a rule test harness and a security analysis (AGPL-3.0). No ARTEX code, agent prompts or attack tooling |
+| `archify` | package | 1 | Validated, interactive standalone HTML diagrams with SVG export, Mermaid input, explainers and repository Code Analysis, pinned to archify v3.3.4 with the update check off by default (Apache-2.0) |
 | `claude-red-offense` | skills | 23 | 79 offensive security checklists from SnailSploit claude-red (MIT), one set per upstream category |
 | `cyber-skills` | skills | 10 | 818 community cybersecurity skills by mukul975 (Apache-2.0), one set per security domain |
 | `fable-method` | skills | 3 | The Fable method (intent gate, evidence, verification, honest delivery) with a judge and a staged loop, written so cheaper models can follow it (MIT) |
@@ -249,9 +250,9 @@ The server needs Node.js 18 or later and no npm package. The server reads
 the installer rebuilds the index. The server answers MCP revision 2026-07-28 (`server/discover` and the protocol version in each request) and
 the revisions that open with `initialize` (2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05).
 
-- Mode mcp covers the kind `skills` packs, the entry skill of the kind `package` pack `reverse-skill` and
-  the skill of the `rea` pack. The `reverse-skill` payload stays in `<data_home>/packages/`. The `rea`
-  server stays registered as its own MCP server. Core skills install as normal skills.
+- Mode mcp covers the kind `skills` packs, the entry skills of the kind `package` packs `archify` and
+  `reverse-skill`, and the skill of the `rea` pack. The `archify` and `reverse-skill` payloads stay in
+  `<data_home>/packages/`. The `rea` server stays registered as its own MCP server. Core skills install as normal skills.
 - Cursor, Gemini CLI and OpenCode get the same `po-skills` entry as Claude Code and Codex. Antigravity and
   OpenClaw have no MCP config that the installer edits. In mode mcp, these two tools get skill copies.
 - Without `--mode`, an installed set keeps its mode, and a new set gets mode mcp. To switch an installed

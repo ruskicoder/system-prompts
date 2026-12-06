@@ -440,6 +440,29 @@ $PO_Data = [ordered]@{
     }
     'packs' = @(
         [ordered]@{
+            'id' = 'archify'
+            'label' = 'Archify'
+            'description' = 'Package for validated, interactive standalone HTML diagrams with SVG export, Mermaid input, one-page explainers and repository Code Analysis, pinned to archify v3.3.4.'
+            'kind' = 'package'
+            'license' = 'Apache-2.0'
+            'upstream' = 'https://github.com/tt-a1i/archify'
+            'payload' = 'package'
+            'sets' = @(
+                [ordered]@{
+                    'id' = 'archify'
+                    'label' = 'Archify'
+                    'description' = 'Entry skill that points the agent at the installed archify package and says when to use it instead of the core draw.io diagram skill.'
+                    'skills' = @(
+                        'archify'
+                    )
+                    'count' = 1
+                }
+            )
+            'release' = $null
+            'npm' = $null
+            'mcp' = $null
+        },
+        [ordered]@{
             'id' = 'artex-defense'
             'label' = 'ARTEX defense'
             'description' = 'Detection, validation and hardening for ARTEX autonomous attacks on assets the reader owns or is authorized to defend, with no ARTEX code, no agent prompts and no attack tooling in the pack.'
