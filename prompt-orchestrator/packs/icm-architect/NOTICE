@@ -87,7 +87,7 @@ Changes
   scripts/viz.py (each change carries a dated comment in the file):
   - Note bodies have "<" escaped to "&lt;" before they reach marked.parse, so raw HTML in a note
     renders as text.
-  - The workspace name and the data are inserted with "<" escaped as <, and both placeholders are
+  - The workspace name and the data are inserted with "<" escaped as "\u003c", and both placeholders are
     filled in one pass, so a heading such as "__DATA__" or "</script>" cannot change the page script.
   - Both CDN script tags carry integrity (sha384) and crossorigin="anonymous". The hashes come from
     dist/cytoscape.min.js of cytoscape 3.28.1 and marked.min.js of marked 12.0.0, taken from the npm
