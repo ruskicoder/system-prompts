@@ -92,7 +92,7 @@ jobs:
           for d in harness/tests install tests/installers skills/academic-writing/scripts skills/architecture-diagrams/scripts \
                    skills/ci-enforcement/tests skills/concision-and-logic/scripts skills/docs-scaffold/scripts \
                    skills/human/scripts skills/no-ai-trailer/scripts skills/skill-creator/scripts \
-                   packs/skill-distill/skills/skill-distill/tests; do
+                   packs/skill-distill/skills/skill-distill/tests packs/icm-architect/skills/icm-architect/tests; do
             echo "::group::$d"
             python3 -B -m unittest discover -s "$d" -t "$d" || { echo "::error::unit tests failed in $d"; exit 1; }
             echo "::endgroup::"

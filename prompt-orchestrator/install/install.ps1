@@ -1745,6 +1745,29 @@ $PO_Data = [ordered]@{
             'mcp' = $null
         },
         [ordered]@{
+            'id' = 'icm-architect'
+            'label' = 'ICM architect'
+            'description' = 'Design a process, idea or body of knowledge into an ICM workspace where folder structure is the agent architecture, or restructure an existing folder, repo or vault into one.'
+            'kind' = 'skills'
+            'license' = 'MIT'
+            'upstream' = 'https://github.com/RinDig/icm-architect'
+            'payload' = ''
+            'sets' = @(
+                [ordered]@{
+                    'id' = 'icm-architect'
+                    'label' = 'ICM architect'
+                    'description' = 'The icm-architect skill with its five form references, workspace templates and the link, index, quote and graph scripts.'
+                    'skills' = @(
+                        'icm-architect'
+                    )
+                    'count' = 1
+                }
+            )
+            'release' = $null
+            'npm' = $null
+            'mcp' = $null
+        },
+        [ordered]@{
             'id' = 'logo-design'
             'label' = 'Logo design'
             'description' = 'Logo and brand-mark design from brief to production SVG files, with a searchable logo library.'

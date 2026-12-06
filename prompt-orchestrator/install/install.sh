@@ -22,7 +22,7 @@ PO_HARNESS_PY_MAJOR=3
 PO_HARNESS_PY_MINOR=11
 PO_HARNESS_DEFAULT=1
 PO_HARNESS_OPTIONS='subagent-model statusline hooks legacy-move'
-PO_PACKS='archify artex-defense claude-red-offense cyber-skills fable-method fable-thinking logo-design playwright-cli procable property-check rea reverse-skill skill-distill'
+PO_PACKS='archify artex-defense claude-red-offense cyber-skills fable-method fable-thinking icm-architect logo-design playwright-cli procable property-check rea reverse-skill skill-distill'
 
 # shellcheck disable=SC2034  # the L_* locations are read through po_expand
 po_init_locations() {
@@ -240,6 +240,12 @@ po_pack_get() {
         'fable-thinking:license') printf '%s' 'MIT' ;;
         'fable-thinking:payload') printf '%s' '' ;;
         'fable-thinking:sets') printf '%s' 'fable-thinking' ;;
+        'icm-architect:label') printf '%s' 'ICM architect' ;;
+        'icm-architect:description') printf '%s' 'Design a process, idea or body of knowledge into an ICM workspace where folder structure is the agent architecture, or restructure an existing folder, repo or vault into one.' ;;
+        'icm-architect:kind') printf '%s' 'skills' ;;
+        'icm-architect:license') printf '%s' 'MIT' ;;
+        'icm-architect:payload') printf '%s' '' ;;
+        'icm-architect:sets') printf '%s' 'icm-architect' ;;
         'logo-design:label') printf '%s' 'Logo design' ;;
         'logo-design:description') printf '%s' 'Logo and brand-mark design from brief to production SVG files, with a searchable logo library.' ;;
         'logo-design:kind') printf '%s' 'skills' ;;
@@ -482,6 +488,11 @@ po_set_get() {
         'fable-thinking:fable-thinking:count') printf '%s' '1' ;;
         'fable-thinking:fable-thinking:skills') printf '%s' 'fable-thinking' ;;
         'fable-thinking:fable-thinking:requires') printf '%s' '' ;;
+        'icm-architect:icm-architect:label') printf '%s' 'ICM architect' ;;
+        'icm-architect:icm-architect:description') printf '%s' 'The icm-architect skill with its five form references, workspace templates and the link, index, quote and graph scripts.' ;;
+        'icm-architect:icm-architect:count') printf '%s' '1' ;;
+        'icm-architect:icm-architect:skills') printf '%s' 'icm-architect' ;;
+        'icm-architect:icm-architect:requires') printf '%s' '' ;;
         'logo-design:logo-design:label') printf '%s' 'Logo design' ;;
         'logo-design:logo-design:description') printf '%s' 'One skill with references, SVG scripts and the logo library catalog.' ;;
         'logo-design:logo-design:count') printf '%s' '1' ;;
