@@ -1,0 +1,777 @@
+archify pack for prompt-orchestrator
+
+Upstream: https://github.com/tt-a1i/archify
+Commit: 0bca221f87be336615c56f1e93dcb16a038e5ec7 (tag v3.3.4)
+License: Apache-2.0, Copyright (c) 2026 tt-a1i (Archify) and Copyright (c) 2025 Cocoon AI.
+LICENSE in this folder holds the upstream Apache License 2.0 text unchanged.
+LICENSE-MIT in this folder holds the upstream historical MIT notice unchanged.
+The name "archify" identifies the upstream project only. This pack is not
+endorsed by the upstream authors.
+
+Upstream NOTICE (archify/NOTICE at the commit above, verbatim)
+
+  Archify
+  Copyright (c) 2026 tt-a1i (Archify)
+  Copyright (c) 2025 Cocoon AI
+
+  Archify is distributed under the Apache License, Version 2.0 (LICENSE),
+  except where a file, package manifest, or third-party notice specifies otherwise.
+  The separately versioned DeepSeek Harness adapter remains MIT; its bundled
+  Skill retains the license of the immutable source selected in release.json.
+
+  Code and contributions received under the MIT License through pre-transition
+  commit 82c7e0f089a02a4d514714adf37dc2061682da5f remain available under their
+  original terms. Previously published releases keep their existing licenses. The complete historical MIT
+  copyright and permission notice is preserved in LICENSE-MIT. This transition
+  does not revoke existing MIT grants or assert a new patent grant on behalf
+  of historical contributors.
+
+  Archify originated from Cocoon-AI/architecture-diagram-generator:
+  https://github.com/Cocoon-AI/architecture-diagram-generator
+
+  Third-party components retain their own licenses; see THIRD_PARTY_NOTICES.md
+  and the license files beside those components. Names and logos do not imply
+  official endorsement, and the software license grants no general trademark
+  permission.
+
+  These software licenses cover Archify's embedded runtime and templates, not
+  ownership of a user's authored content, business data, or source repository.
+
+Vetting
+  prompt-orchestrator vetted the upstream repository on 2026-12-06 under
+  workflows/third-party-vetting.md (report on branch cloud/vet-archify). The
+  vet read the default branch at commit
+  a6bc02e1. Between the pinned tag commit and that commit, the archify/ folder
+  differs only in archify.zip, scripts/update-contract.mjs and
+  skill-release.json, where the update manifest host changed from
+  tt-a1i.github.io to archify.si.
+
+Source of the vendored payload
+  The folder package/ holds the files of the upstream release archive
+  archify.zip at the commit above (448 files, sha256
+  5fe3dc8ea44ba520fb85bdd7ab7f0ceff6ee8c8957eef91d6540dc947d8c5f99, equal to the
+  digest in the v3.3.4 release manifest). Each file of the archive equals the
+  file of the same path under archify/ in the upstream tree, except
+  package.json, from which the upstream packaging removed the scripts and
+  devDependencies fields. The pack ships that package.json as the archive
+  holds it. The files are kept verbatim except for the changes recorded below.
+  Every third-party notice and license file of the archive is kept in place
+  and unchanged, including THIRD_PARTY_NOTICES.md and the MIT license of
+  modules/code-analysis.
+
+Changes made in this pack (Apache License 2.0 section 4(b))
+  prompt-orchestrator changed the files below on 2026-12-06. Each modified
+  file starts with the notice "Modified for prompt-orchestrator on 2026-12-06:"
+  and a summary. In SKILL.md, the notice follows the front matter. In
+  scripts/check-update.mjs, it follows the shebang line. In
+  brand-marks/catalog.json, it is the first key, "$comment".
+
+  1. package/SKILL.md: the description and the mode section make on-demand
+     the default for explainer offers, and offer becomes opt-in. The update
+     awareness paragraph says that the check is off unless
+     ARCHIFY_UPDATE_CHECK_ENABLED=1 is set, that updates arrive only through a
+     new vetting of a pinned upstream commit, and that the agent reports a
+     notice as information only. The Delivery section adds the
+     look-at-the-render step of the diagram-check-loop workflow. The Output
+     section replaces the "Do not recap" paragraph with the prompt-orchestrator
+     reply contract (asked, done, state, next). Three prose em dashes are
+     replaced.
+
+  2. Brand marks, removed for license compatibility with GPL-3.0: the Vue.js
+     mark (CC-BY-NC-SA-4.0) and the Jenkins mark (CC-BY-SA-3.0). The entries
+     "vue" and "jenkins" are removed from package/brand-marks/catalog.json and
+     from BRAND_MARKS in package/renderers/shared/generated-brand-marks.mjs,
+     which leaves 105 marks. package/brand-marks/README.md now gives the count
+     as 105 in place of 107. No schema, example or runtime file of the
+     archive names either mark.
+
+  3. Update check, off by default: package/scripts/check-update.mjs,
+     package/bin/delivery-update.mjs and package/bin/update-notice.mjs make no
+     update request and read no update cache unless
+     ARCHIFY_UPDATE_CHECK_ENABLED=1 is set. ARCHIFY_UPDATE_CHECK_DISABLED=1
+     still turns the check off. The copied update prompt in
+     package/bin/update-notice.mjs no longer tells the agent to follow
+     https://archify.si/llms.txt, in all five locales.
+     package/references/update-awareness.md reports the notice as information
+     only and names the opt-in variable.
+
+  4. Entry skill: skills/archify/SKILL.md is written for this pack. It is not
+     an upstream file.
+
+  5. Em dashes removed from prose, with the facts kept and code left
+     verbatim. 107 prose em dashes are replaced across 14 files:
+     package/references/authoring-contract.md (9),
+     package/references/brand-marks.md (1),
+     package/references/delivery-contract.md (4),
+     package/references/pr-review.md (16),
+     package/references/viewer-runtime.md (3),
+     package/modules/code-analysis/README.md (5),
+     package/modules/code-analysis/docs/TECH-GUIDE.md (12),
+     package/modules/code-analysis/docs/USAGE.md (1),
+     package/renderers/dataflow/README.md (1),
+     package/renderers/erd/README.md (14),
+     package/renderers/shared/atomic-output.md (19),
+     package/renderers/waterfall/README.md (1),
+     package/renderers/workflow/README.md (3) and
+     package/schemas/README.md (18). The three em dashes of package/SKILL.md
+     are counted under change 1.
+
+Files
+  Each path below is relative to package/. "verbatim" means byte-identical to
+  the release archive. "modified" names the change above.
+
+  LICENSE: verbatim
+  LICENSE-MIT: verbatim
+  NOTICE: verbatim
+  SKILL.md: modified, change 1
+  THIRD_PARTY_NOTICES.md: verbatim
+  assets/JetBrainsMono-OFL.txt: verbatim
+  assets/template.html: verbatim
+  bin/archify.mjs: verbatim
+  bin/delivery-update.mjs: modified, change 3
+  bin/export-svg.mjs: verbatim
+  bin/finalize.mjs: verbatim
+  bin/open-artifact.mjs: verbatim
+  bin/preview.mjs: verbatim
+  bin/recover-output.mjs: verbatim
+  bin/update-notice.mjs: modified, change 3
+  bin/visual-check.mjs: verbatim
+  brand-marks/README.md: modified, change 2
+  brand-marks/catalog.json: modified, change 2
+  delta/architecture-delta.mjs: verbatim
+  examples/agent-run.lifecycle.json: verbatim
+  examples/agent-tool-call.workflow.json: verbatim
+  examples/archify-dev-activity.timeline.json: verbatim
+  examples/archify-repository.tree.json: verbatim
+  examples/async-job-roundtrip.sequence.json: verbatim
+  examples/brand-aware-delivery.architecture.json: verbatim
+  examples/cache-miss-request.sequence.json: verbatim
+  examples/checkout-ledger.architecture.json: verbatim
+  examples/checkout-ledger.erd.json: verbatim
+  examples/checkout-ledger.pr-pack.json: verbatim
+  examples/checkout-ledger.sequence.json: verbatim
+  examples/checkout-platform.base.architecture.json: verbatim
+  examples/checkout-platform.head.architecture.json: verbatim
+  examples/checkout-request.waterfall.json: verbatim
+  examples/delivery.explainer.json: verbatim
+  examples/deployment-release.lifecycle.json: verbatim
+  examples/drilldown-api.dataflow.json: verbatim
+  examples/drilldown-api.sequence.json: verbatim
+  examples/drilldown-integrations.architecture.json: verbatim
+  examples/drilldown-overview.architecture.json: verbatim
+  examples/drilldown-platform.architecture.json: verbatim
+  examples/event-stream.dataflow.json: verbatim
+  examples/example-rebuild.waterfall.json: verbatim
+  examples/holiday-planning.workflow.json: verbatim
+  examples/incident-response.workflow.json: verbatim
+  examples/locales/de.json: verbatim
+  examples/locales/fr.json: verbatim
+  examples/locales/fr.partial.json: verbatim
+  examples/locales/it.json: verbatim
+  examples/locales/ja.json: verbatim
+  examples/locales/pt.json: verbatim
+  examples/orders.erd.json: verbatim
+  examples/payment-incident.timeline.json: verbatim
+  examples/payment-platform.tree.json: verbatim
+  examples/payment-processors.class.json: verbatim
+  examples/payments.class.json: verbatim
+  examples/product-analytics.dataflow.json: verbatim
+  examples/production-deployment.architecture.json: verbatim
+  examples/release-delivery.workflow.json: verbatim
+  examples/subscription-billing.erd.json: verbatim
+  examples/web-app.architecture.json: verbatim
+  explainer/browser-check.mjs: verbatim
+  explainer/charts.mjs: verbatim
+  explainer/check.mjs: verbatim
+  explainer/diagrams.mjs: verbatim
+  explainer/diff.mjs: verbatim
+  explainer/inline.mjs: verbatim
+  explainer/layout.mjs: verbatim
+  explainer/page-bundle.mjs: verbatim
+  explainer/parse.mjs: verbatim
+  explainer/patch.mjs: verbatim
+  explainer/prepare.mjs: verbatim
+  explainer/reader.css: verbatim
+  explainer/reader.js: verbatim
+  explainer/render.mjs: verbatim
+  explainer/revision.mjs: verbatim
+  explainer/sources.mjs: verbatim
+  explainer/validate.mjs: verbatim
+  explainer/vendor/pele/LICENSE: verbatim
+  explainer/vendor/pele/README.md: verbatim
+  explainer/vendor/pele/chunks/3DKXF73K.js: verbatim
+  explainer/vendor/pele/chunks/42UTT654.js: verbatim
+  explainer/vendor/pele/chunks/DKTLEL5E.js: verbatim
+  explainer/vendor/pele/chunks/EEIX5ZYH.js: verbatim
+  explainer/vendor/pele/chunks/EJ5KOXYD.js: verbatim
+  explainer/vendor/pele/chunks/GUJTEFZK.js: verbatim
+  explainer/vendor/pele/chunks/IZOKQ2GT.js: verbatim
+  explainer/vendor/pele/chunks/L4LY553T.js: verbatim
+  explainer/vendor/pele/chunks/MSKIJHB2.js: verbatim
+  explainer/vendor/pele/chunks/RVARI57O.js: verbatim
+  explainer/vendor/pele/chunks/UKSIWDDN.js: verbatim
+  explainer/vendor/pele/chunks/UPTXNAXN.js: verbatim
+  explainer/vendor/pele/chunks/XTDUIGUI.js: verbatim
+  explainer/vendor/pele/chunks/YAYTP6L5.js: verbatim
+  explainer/vendor/pele/core.js: verbatim
+  explainer/vendor/pele/diagrams/pie.js: verbatim
+  explainer/vendor/pele/diagrams/quadrantChart.js: verbatim
+  explainer/vendor/pele/diagrams/radar.js: verbatim
+  explainer/vendor/pele/diagrams/sankey.js: verbatim
+  explainer/vendor/pele/diagrams/venn.js: verbatim
+  explainer/vendor/pele/diagrams/xychart.js: verbatim
+  explainer/writing.mjs: verbatim
+  locales/README.md: verbatim
+  locales/ar.json: verbatim
+  locales/en.json: verbatim
+  locales/es.json: verbatim
+  locales/ko.json: verbatim
+  locales/manifest.json: verbatim
+  locales/ru.json: verbatim
+  locales/zh-CN.json: verbatim
+  locales/zh-TW.json: verbatim
+  migrations/workflow-v2.mjs: verbatim
+  modules/code-analysis/.gitattributes: verbatim
+  modules/code-analysis/.gitignore: verbatim
+  modules/code-analysis/ARCHITECTURE.md: verbatim
+  modules/code-analysis/LICENSE: verbatim
+  modules/code-analysis/NOTICE: verbatim
+  modules/code-analysis/README.md: modified, change 5
+  modules/code-analysis/bin/analyze-run.mjs: verbatim
+  modules/code-analysis/bin/check.mjs: verbatim
+  modules/code-analysis/bin/drift.mjs: verbatim
+  modules/code-analysis/bin/import-review.mjs: verbatim
+  modules/code-analysis/bin/prepare.mjs: verbatim
+  modules/code-analysis/bin/serve.mjs: verbatim
+  modules/code-analysis/bin/task.mjs: verbatim
+  modules/code-analysis/bin/verify-change.mjs: verbatim
+  modules/code-analysis/bin/verify-drift.mjs: verbatim
+  modules/code-analysis/config/defaults.json: verbatim
+  modules/code-analysis/core/diagnostics.mjs: verbatim
+  modules/code-analysis/core/glob.mjs: verbatim
+  modules/code-analysis/core/index.mjs: verbatim
+  modules/code-analysis/core/line-ranges.mjs: verbatim
+  modules/code-analysis/core/source-decoding.mjs: verbatim
+  modules/code-analysis/core/source-range.mjs: verbatim
+  modules/code-analysis/core/typescript-text.mjs: verbatim
+  modules/code-analysis/docs/C_CPP.md: verbatim
+  modules/code-analysis/docs/EXTERNAL-DIAGNOSTICS.md: verbatim
+  modules/code-analysis/docs/FUNCTION-ANALYSIS.md: verbatim
+  modules/code-analysis/docs/GO.md: verbatim
+  modules/code-analysis/docs/JAVA.md: verbatim
+  modules/code-analysis/docs/LANGUAGE-REFERENCE.md: verbatim
+  modules/code-analysis/docs/PYTHON.md: verbatim
+  modules/code-analysis/docs/RUST-RA-PARITY.md: verbatim
+  modules/code-analysis/docs/RUST.md: verbatim
+  modules/code-analysis/docs/TECH-GUIDE.md: modified, change 5
+  modules/code-analysis/docs/TS-REAL-PROJECT-ACCEPTANCE.json: verbatim
+  modules/code-analysis/docs/TS-REAL-PROJECT-ACCEPTANCE.md: verbatim
+  modules/code-analysis/docs/TS-SDK-PROBE.md: verbatim
+  modules/code-analysis/docs/TS-UPSTREAM-LEDGER.md: verbatim
+  modules/code-analysis/docs/USAGE.md: modified, change 5
+  modules/code-analysis/evaluate/index.mjs: verbatim
+  modules/code-analysis/evaluate/rules/architecture/boundary.mjs: verbatim
+  modules/code-analysis/evaluate/rules/complexity/function.mjs: verbatim
+  modules/code-analysis/evaluate/rules/coupling/concentration.mjs: verbatim
+  modules/code-analysis/evaluate/rules/coupling/cycle-graph.mjs: verbatim
+  modules/code-analysis/evaluate/rules/coupling/cycle.mjs: verbatim
+  modules/code-analysis/evaluate/rules/coupling/hub.mjs: verbatim
+  modules/code-analysis/evaluate/rules/coupling/import-cycle.mjs: verbatim
+  modules/code-analysis/evaluate/rules/coupling/internal-leak.mjs: verbatim
+  modules/code-analysis/evaluate/rules/coupling/scc.mjs: verbatim
+  modules/code-analysis/evaluate/rules/index.mjs: verbatim
+  modules/code-analysis/evaluate/rules/redundancy/duplicate-block.mjs: verbatim
+  modules/code-analysis/evaluate/rules/redundancy/jscpd.mjs: verbatim
+  modules/code-analysis/extract/c/index.mjs: verbatim
+  modules/code-analysis/extract/cpp/extract.py: verbatim
+  modules/code-analysis/extract/cpp/index.mjs: verbatim
+  modules/code-analysis/extract/go/extract.go: verbatim
+  modules/code-analysis/extract/go/index.mjs: verbatim
+  modules/code-analysis/extract/index.mjs: verbatim
+  modules/code-analysis/extract/java/SourceBindings.java: verbatim
+  modules/code-analysis/extract/java/calls.mjs: verbatim
+  modules/code-analysis/extract/java/functions.mjs: verbatim
+  modules/code-analysis/extract/java/imports.mjs: verbatim
+  modules/code-analysis/extract/java/index.mjs: verbatim
+  modules/code-analysis/extract/java/parse.mjs: verbatim
+  modules/code-analysis/extract/java/projects.mjs: verbatim
+  modules/code-analysis/extract/java/semantic.mjs: verbatim
+  modules/code-analysis/extract/py/analyze.mjs: verbatim
+  modules/code-analysis/extract/py/analyze.ts: verbatim
+  modules/code-analysis/extract/py/bindings.ts: verbatim
+  modules/code-analysis/extract/py/collect.ts: verbatim
+  modules/code-analysis/extract/py/declarations.mjs: verbatim
+  modules/code-analysis/extract/py/facts.ts: verbatim
+  modules/code-analysis/extract/py/flow.ts: verbatim
+  modules/code-analysis/extract/py/index.mjs: verbatim
+  modules/code-analysis/extract/py/source.ts: verbatim
+  modules/code-analysis/extract/py/syntax.ts: verbatim
+  modules/code-analysis/extract/py/tsconfig.json: verbatim
+  modules/code-analysis/extract/py/upstream/LICENSE.txt: verbatim
+  modules/code-analysis/extract/py/upstream/UPSTREAM.json: verbatim
+  modules/code-analysis/extract/py/upstream/common/charCodes.ts: verbatim
+  modules/code-analysis/extract/py/upstream/common/collectionUtils.ts: verbatim
+  modules/code-analysis/extract/py/upstream/common/core.ts: verbatim
+  modules/code-analysis/extract/py/upstream/common/debug.ts: verbatim
+  modules/code-analysis/extract/py/upstream/common/diagnostic.ts: verbatim
+  modules/code-analysis/extract/py/upstream/common/diagnosticSink.ts: verbatim
+  modules/code-analysis/extract/py/upstream/common/positionUtils.ts: verbatim
+  modules/code-analysis/extract/py/upstream/common/pythonVersion.ts: verbatim
+  modules/code-analysis/extract/py/upstream/common/textRange.ts: verbatim
+  modules/code-analysis/extract/py/upstream/common/textRangeCollection.ts: verbatim
+  modules/code-analysis/extract/py/upstream/localization/localize.ts: verbatim
+  modules/code-analysis/extract/py/upstream/localization/strings.ts: verbatim
+  modules/code-analysis/extract/py/upstream/parser/characterStream.ts: verbatim
+  modules/code-analysis/extract/py/upstream/parser/characters.ts: verbatim
+  modules/code-analysis/extract/py/upstream/parser/parseNodes.ts: verbatim
+  modules/code-analysis/extract/py/upstream/parser/parser.ts: verbatim
+  modules/code-analysis/extract/py/upstream/parser/stringTokenUtils.ts: verbatim
+  modules/code-analysis/extract/py/upstream/parser/stringVersionChecks.ts: verbatim
+  modules/code-analysis/extract/py/upstream/parser/tokenizer.ts: verbatim
+  modules/code-analysis/extract/py/upstream/parser/tokenizerTypes.ts: verbatim
+  modules/code-analysis/extract/py/upstream/parser/unicode.ts: verbatim
+  modules/code-analysis/extract/rust/.gitignore: verbatim
+  modules/code-analysis/extract/rust/Cargo.lock: verbatim
+  modules/code-analysis/extract/rust/Cargo.toml: verbatim
+  modules/code-analysis/extract/rust/index.mjs: verbatim
+  modules/code-analysis/extract/rust/src/main.rs: verbatim
+  modules/code-analysis/extract/shared/diagnostics.mjs: verbatim
+  modules/code-analysis/extract/shared/files.mjs: verbatim
+  modules/code-analysis/extract/shared/git.mjs: verbatim
+  modules/code-analysis/extract/shared/glob.mjs: verbatim
+  modules/code-analysis/extract/shared/schema.mjs: verbatim
+  modules/code-analysis/extract/shared/semantics.mjs: verbatim
+  modules/code-analysis/extract/shared/source-range.mjs: verbatim
+  modules/code-analysis/extract/ts/calls.mjs: verbatim
+  modules/code-analysis/extract/ts/functions.mjs: verbatim
+  modules/code-analysis/extract/ts/imported-calls.mjs: verbatim
+  modules/code-analysis/extract/ts/index.mjs: verbatim
+  modules/code-analysis/extract/ts/runtime-package-target.mjs: verbatim
+  modules/code-analysis/extract/ts/sdk.mjs: verbatim
+  modules/code-analysis/extract/ts/snapshot-host.mjs: verbatim
+  modules/code-analysis/extract/ts/syntax-walk.mjs: verbatim
+  modules/code-analysis/graphs/module.mjs: verbatim
+  modules/code-analysis/import/common.mjs: verbatim
+  modules/code-analysis/import/eslint.mjs: verbatim
+  modules/code-analysis/import/fingerprints.mjs: verbatim
+  modules/code-analysis/import/github-review.mjs: verbatim
+  modules/code-analysis/import/ruff.mjs: verbatim
+  modules/code-analysis/import/sarif.mjs: verbatim
+  modules/code-analysis/import/vendor/CODEQL-LICENSE.txt: verbatim
+  modules/code-analysis/import/vendor/OASIS-LICENSE.md: verbatim
+  modules/code-analysis/import/vendor/README.md: verbatim
+  modules/code-analysis/import/vendor/sarif-schema-2.1.0.json: verbatim
+  modules/code-analysis/lib/analysis.mjs: verbatim
+  modules/code-analysis/lib/architecture-brief.mjs: verbatim
+  modules/code-analysis/lib/architecture-drift.mjs: verbatim
+  modules/code-analysis/lib/change-question.mjs: verbatim
+  modules/code-analysis/lib/diagram-mapping.mjs: verbatim
+  modules/code-analysis/lib/drift-capture.mjs: verbatim
+  modules/code-analysis/lib/drift-input.mjs: verbatim
+  modules/code-analysis/lib/drift-verification.mjs: verbatim
+  modules/code-analysis/lib/duplicates.mjs: verbatim
+  modules/code-analysis/lib/evidence.mjs: verbatim
+  modules/code-analysis/lib/explain.mjs: verbatim
+  modules/code-analysis/lib/external.mjs: verbatim
+  modules/code-analysis/lib/git-sources.mjs: verbatim
+  modules/code-analysis/lib/module-summary.mjs: verbatim
+  modules/code-analysis/lib/output.mjs: verbatim
+  modules/code-analysis/lib/pull-request-impact.mjs: verbatim
+  modules/code-analysis/lib/pull-request.mjs: verbatim
+  modules/code-analysis/lib/question-calls.mjs: verbatim
+  modules/code-analysis/lib/question-incoming.mjs: verbatim
+  modules/code-analysis/lib/review.mjs: verbatim
+  modules/code-analysis/lib/task-command.mjs: verbatim
+  modules/code-analysis/lib/task-id.mjs: verbatim
+  modules/code-analysis/lib/task.mjs: verbatim
+  modules/code-analysis/lib/verification-context.mjs: verbatim
+  modules/code-analysis/lib/verification-history.mjs: verbatim
+  modules/code-analysis/lib/verification.mjs: verbatim
+  modules/code-analysis/overlay/architecture-handoff.mjs: verbatim
+  modules/code-analysis/overlay/atlas.mjs: verbatim
+  modules/code-analysis/overlay/client-assets.mjs: verbatim
+  modules/code-analysis/overlay/client/atlas.css: verbatim
+  modules/code-analysis/overlay/client/atlas.js: verbatim
+  modules/code-analysis/overlay/client/atlas3d.css: verbatim
+  modules/code-analysis/overlay/client/atlas3d.js: verbatim
+  modules/code-analysis/overlay/client/drift.css: verbatim
+  modules/code-analysis/overlay/client/drift.js: verbatim
+  modules/code-analysis/overlay/client/entry.css: verbatim
+  modules/code-analysis/overlay/client/overlay.css: verbatim
+  modules/code-analysis/overlay/client/overlay.js: verbatim
+  modules/code-analysis/overlay/client/verification.js: verbatim
+  modules/code-analysis/overlay/drift.mjs: verbatim
+  modules/code-analysis/overlay/i18n.mjs: verbatim
+  modules/code-analysis/overlay/inject.mjs: verbatim
+  modules/code-analysis/overlay/overview.mjs: verbatim
+  modules/code-analysis/overlay/page.mjs: verbatim
+  modules/code-analysis/overlay/pull-request-markdown.mjs: verbatim
+  modules/code-analysis/overlay/pull-request.mjs: verbatim
+  modules/code-analysis/overlay/source-changes.mjs: verbatim
+  modules/code-analysis/overlay/standalone.mjs: verbatim
+  modules/code-analysis/overlay/vendor/THREE-LICENSE.txt: verbatim
+  modules/code-analysis/overlay/vendor/three.min.js: verbatim
+  modules/code-analysis/package.json: verbatim
+  modules/code-analysis/schemas/ai-task.schema.json: verbatim
+  modules/code-analysis/schemas/baseline.schema.json: verbatim
+  modules/code-analysis/schemas/findings.schema.json: verbatim
+  modules/code-analysis/schemas/index.mjs: verbatim
+  modules/code-analysis/schemas/module-graph.schema.json: verbatim
+  modules/code-analysis/schemas/raw-facts.schema.json: verbatim
+  modules/code-analysis/schemas/semantics.mjs: verbatim
+  modules/code-analysis/schemas/validate.mjs: verbatim
+  modules/code-analysis/vendor/LICENSES.txt: verbatim
+  modules/code-analysis/vendor/deps.cjs: verbatim
+  modules/code-analysis/vendor/typescript.cjs: verbatim
+  package.json: verbatim
+  pr/attach-common.mjs: verbatim
+  pr/attach-gitlab.mjs: verbatim
+  pr/attach.mjs: verbatim
+  pr/build.mjs: verbatim
+  pr/cli.mjs: verbatim
+  pr/errors.mjs: verbatim
+  pr/manifest.mjs: verbatim
+  pr/markdown.mjs: verbatim
+  pr/metadata.mjs: verbatim
+  pr/preflight.mjs: verbatim
+  pr/story-svg.mjs: verbatim
+  recipes/scenarios.mjs: verbatim
+  references/architecture-layout-repair.md: verbatim
+  references/authoring-contract.md: modified, change 5
+  references/authoring-defaults.md: verbatim
+  references/brand-marks.md: modified, change 5
+  references/delivery-contract.md: modified, change 5
+  references/explainer-authoring.md: verbatim
+  references/pr-review.md: modified, change 5
+  references/repository-authoring.md: verbatim
+  references/story-authoring.md: verbatim
+  references/update-awareness.md: modified, change 3
+  references/viewer-runtime.md: modified, change 5
+  renderers/architecture/automatic-placement-candidates.mjs: verbatim
+  renderers/architecture/automatic-placement.mjs: verbatim
+  renderers/architecture/crossed-leaf-placement.mjs: verbatim
+  renderers/architecture/frame-attachment-placement.mjs: verbatim
+  renderers/architecture/frame-lane-placement.mjs: verbatim
+  renderers/architecture/grid.mjs: verbatim
+  renderers/architecture/junction-placement.mjs: verbatim
+  renderers/architecture/label-spacing-placement.mjs: verbatim
+  renderers/architecture/labels.mjs: verbatim
+  renderers/architecture/parallel-path-placement.mjs: verbatim
+  renderers/architecture/render-architecture.mjs: verbatim
+  renderers/architecture/routing.mjs: verbatim
+  renderers/architecture/straight-chain-placement.mjs: verbatim
+  renderers/class/README.md: verbatim
+  renderers/class/render-class.mjs: verbatim
+  renderers/dataflow/README.md: modified, change 5
+  renderers/dataflow/dataflow-compiler.mjs: verbatim
+  renderers/dataflow/joint-label-routing.mjs: verbatim
+  renderers/dataflow/label-capacity.mjs: verbatim
+  renderers/dataflow/render-dataflow.mjs: verbatim
+  renderers/erd/README.md: modified, change 5
+  renderers/erd/grid.mjs: verbatim
+  renderers/erd/render-erd.mjs: verbatim
+  renderers/explainer/render-explainer.mjs: verbatim
+  renderers/lifecycle/README.md: verbatim
+  renderers/lifecycle/render-lifecycle.mjs: verbatim
+  renderers/sequence/README.md: verbatim
+  renderers/sequence/render-sequence.mjs: verbatim
+  renderers/shared/arrowhead.mjs: verbatim
+  renderers/shared/atomic-output.md: modified, change 5
+  renderers/shared/atomic-output.mjs: verbatim
+  renderers/shared/automatic-labels.mjs: verbatim
+  renderers/shared/brand-marks.mjs: verbatim
+  renderers/shared/change-marks.mjs: verbatim
+  renderers/shared/cli.mjs: verbatim
+  renderers/shared/desktop-readability.mjs: verbatim
+  renderers/shared/diagnostics.mjs: verbatim
+  renderers/shared/engineering-profiles.mjs: verbatim
+  renderers/shared/generated-brand-marks.mjs: modified, change 2
+  renderers/shared/generated-validators.mjs: verbatim
+  renderers/shared/geometry.mjs: verbatim
+  renderers/shared/i18n.mjs: verbatim
+  renderers/shared/layout-report.mjs: verbatim
+  renderers/shared/legend.mjs: verbatim
+  renderers/shared/node-card-style.mjs: verbatim
+  renderers/shared/output-path.mjs: verbatim
+  renderers/shared/owned-temp-directory.mjs: verbatim
+  renderers/shared/path-semantics.mjs: verbatim
+  renderers/shared/portable-path.mjs: verbatim
+  renderers/shared/repository-evidence.mjs: verbatim
+  renderers/shared/repository-location.mjs: verbatim
+  renderers/shared/route-crossings.mjs: verbatim
+  renderers/shared/route-quality.mjs: verbatim
+  renderers/shared/sidecar-path.mjs: verbatim
+  renderers/shared/software-notices.mjs: verbatim
+  renderers/shared/spatial-grid.mjs: verbatim
+  renderers/shared/svg-bake.mjs: verbatim
+  renderers/shared/svg-export.mjs: verbatim
+  renderers/shared/svg-path-analysis.mjs: verbatim
+  renderers/shared/text-fit.mjs: verbatim
+  renderers/shared/utils.mjs: verbatim
+  renderers/shared/validator.mjs: verbatim
+  renderers/timeline/README.md: verbatim
+  renderers/timeline/render-timeline.mjs: verbatim
+  renderers/tree/README.md: verbatim
+  renderers/tree/render-tree.mjs: verbatim
+  renderers/waterfall/README.md: modified, change 5
+  renderers/waterfall/render-waterfall.mjs: verbatim
+  renderers/workflow/README.md: modified, change 5
+  renderers/workflow/render-workflow.mjs: verbatim
+  renderers/workflow/workflow-compiler.mjs: verbatim
+  renderers/workflow/workflow-migration-geometry.mjs: verbatim
+  renderers/workflow/workflow-placement-repair.mjs: verbatim
+  schemas/README.md: modified, change 5
+  schemas/architecture.schema.json: verbatim
+  schemas/class.schema.json: verbatim
+  schemas/common.schema.json: verbatim
+  schemas/dataflow.schema.json: verbatim
+  schemas/erd.schema.json: verbatim
+  schemas/explainer.schema.json: verbatim
+  schemas/lifecycle.schema.json: verbatim
+  schemas/pr-pack.schema.json: verbatim
+  schemas/sequence.schema.json: verbatim
+  schemas/story-choreography.schema.json: verbatim
+  schemas/timeline.schema.json: verbatim
+  schemas/tree.schema.json: verbatim
+  schemas/waterfall.schema.json: verbatim
+  schemas/workflow.schema.json: verbatim
+  scripts/check-render-output.mjs: verbatim
+  scripts/check-update.mjs: modified, change 3
+  scripts/delivery-update-child.mjs: verbatim
+  scripts/render-examples.mjs: verbatim
+  scripts/update-contract.mjs: verbatim
+  skill-release.json: verbatim
+  story/brand.svg: verbatim
+  story/choreography-plan.mjs: verbatim
+  story/cli.mjs: verbatim
+  story/code-highlight.mjs: verbatim
+  story/component-stage.mjs: verbatim
+  story/messages.json: verbatim
+  story/native-motion.js: verbatim
+  story/output.mjs: verbatim
+  story/scope-field.js: verbatim
+  story/story-attachment.css: verbatim
+  story/story-attachment.js: verbatim
+  story/story-attachment.mjs: verbatim
+  story/story-audio.js: verbatim
+  story/story-container.js: verbatim
+  story/story-export.js: verbatim
+  story/story-plan.mjs: verbatim
+  story/story-stage-html.mjs: verbatim
+  story/story-stage-runtime.js: verbatim
+  story/story-svg.mjs: verbatim
+  story/story.css: verbatim
+  story/story.js: verbatim
+  story/svg-bake.mjs: verbatim
+  story/tool.mjs: verbatim
+  story/vendor/README.md: verbatim
+  story/vendor/entities-LICENSE.txt: verbatim
+  story/vendor/html-parser.mjs: verbatim
+  story/vendor/parse5-LICENSE.txt: verbatim
+
+Not shipped
+  These files of archify/ at the commit above are not in the release archive
+  and not in this pack:
+
+  archify/modules/code-analysis/scripts/build-python.mjs: not shipped
+  archify/modules/code-analysis/scripts/build-vendor.mjs: not shipped
+  archify/modules/code-analysis/test/atlas.test.mjs: not shipped
+  archify/modules/code-analysis/test/boundary.test.mjs: not shipped
+  archify/modules/code-analysis/test/calls-java.test.mjs: not shipped
+  archify/modules/code-analysis/test/calls.test.mjs: not shipped
+  archify/modules/code-analysis/test/change-question.test.mjs: not shipped
+  archify/modules/code-analysis/test/check-coverage.test.mjs: not shipped
+  archify/modules/code-analysis/test/client-assets.test.mjs: not shipped
+  archify/modules/code-analysis/test/comparability.test.mjs: not shipped
+  archify/modules/code-analysis/test/complexity-java.test.mjs: not shipped
+  archify/modules/code-analysis/test/complexity.test.mjs: not shipped
+  archify/modules/code-analysis/test/concentration.test.mjs: not shipped
+  archify/modules/code-analysis/test/cpp-analysis.test.mjs: not shipped
+  archify/modules/code-analysis/test/definition-metadata.test.mjs: not shipped
+  archify/modules/code-analysis/test/duplicate-coordinates.test.mjs: not shipped
+  archify/modules/code-analysis/test/duplicate-evidence.test.mjs: not shipped
+  archify/modules/code-analysis/test/duplicate-languages.test.mjs: not shipped
+  archify/modules/code-analysis/test/duplicate-workflow.test.mjs: not shipped
+  archify/modules/code-analysis/test/duplicates.test.mjs: not shipped
+  archify/modules/code-analysis/test/evaluate.test.mjs: not shipped
+  archify/modules/code-analysis/test/explain.test.mjs: not shipped
+  archify/modules/code-analysis/test/external-contract-regressions.test.mjs: not shipped
+  archify/modules/code-analysis/test/external-import.test.mjs: not shipped
+  archify/modules/code-analysis/test/external-map.test.mjs: not shipped
+  archify/modules/code-analysis/test/external-review.test.mjs: not shipped
+  archify/modules/code-analysis/test/external-serve-review.test.mjs: not shipped
+  archify/modules/code-analysis/test/external-task.test.mjs: not shipped
+  archify/modules/code-analysis/test/external-workflow.test.mjs: not shipped
+  archify/modules/code-analysis/test/extract-fixture.test.mjs: not shipped
+  archify/modules/code-analysis/test/extract-java.test.mjs: not shipped
+  archify/modules/code-analysis/test/extract-py.test.mjs: not shipped
+  archify/modules/code-analysis/test/extract-regressions.test.mjs: not shipped
+  archify/modules/code-analysis/test/extract-self.test.mjs: not shipped
+  archify/modules/code-analysis/test/extractor-revisions.test.mjs: not shipped
+  archify/modules/code-analysis/test/fixtures/extractor-revisions.json: not shipped
+  archify/modules/code-analysis/test/fixtures/java-basic/pom.xml: not shipped
+  archify/modules/code-analysis/test/fixtures/java-basic/src/main/java/com/example/model/BaseEntity.java: not shipped
+  archify/modules/code-analysis/test/fixtures/java-basic/src/main/java/com/example/model/Named.java: not shipped
+  archify/modules/code-analysis/test/fixtures/java-basic/src/main/java/com/example/owner/Owner.java: not shipped
+  archify/modules/code-analysis/test/fixtures/java-basic/src/main/java/com/example/owner/Pet.java: not shipped
+  archify/modules/code-analysis/test/fixtures/java-basic/src/main/java/com/example/owner/PetValidator.java: not shipped
+  archify/modules/code-analysis/test/fixtures/java-basic/src/main/java/com/example/owner/Visit.java: not shipped
+  archify/modules/code-analysis/test/fixtures/java-basic/src/main/java/com/example/util/Escaped.java: not shipped
+  archify/modules/code-analysis/test/fixtures/java-basic/src/test/java/com/example/owner/OwnerTest.java: not shipped
+  archify/modules/code-analysis/test/fixtures/jsx-project/jsconfig.json: not shipped
+  archify/modules/code-analysis/test/fixtures/jsx-project/package.json: not shipped
+  archify/modules/code-analysis/test/fixtures/jsx-project/src/Button.jsx: not shipped
+  archify/modules/code-analysis/test/fixtures/jsx-project/src/direct.js: not shipped
+  archify/modules/code-analysis/test/fixtures/jsx-project/src/main.jsx: not shipped
+  archify/modules/code-analysis/test/fixtures/mixed/a.mjs: not shipped
+  archify/modules/code-analysis/test/fixtures/mixed/a.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-basic/app/__init__.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-basic/app/core.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-basic/app/util/__init__.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-basic/app/util/text.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-basic/broken.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-basic/expected.json: not shipped
+  archify/modules/code-analysis/test/fixtures/py-basic/ns/mod.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-basic/sibling.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-basic/tests/test_core.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-tasks/README.md: not shipped
+  archify/modules/code-analysis/test/fixtures/py-tasks/analysis.config.json: not shipped
+  archify/modules/code-analysis/test/fixtures/py-tasks/app/__init__.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-tasks/app/a.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-tasks/app/b.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-tasks/app/engine.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-tasks/domain/__init__.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-tasks/domain/model.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-tasks/domain/order.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-tasks/ui/__init__.py: not shipped
+  archify/modules/code-analysis/test/fixtures/py-tasks/ui/view.py: not shipped
+  archify/modules/code-analysis/test/fixtures/tasks/boundary.task.json: not shipped
+  archify/modules/code-analysis/test/fixtures/tasks/boundary.task.md: not shipped
+  archify/modules/code-analysis/test/fixtures/tasks/boundary.task.missing.json: not shipped
+  archify/modules/code-analysis/test/fixtures/tasks/complexity.task.json: not shipped
+  archify/modules/code-analysis/test/fixtures/tasks/complexity.task.md: not shipped
+  archify/modules/code-analysis/test/fixtures/tasks/complexity.task.valid.json: not shipped
+  archify/modules/code-analysis/test/fixtures/tasks/findings.json: not shipped
+  archify/modules/code-analysis/test/fixtures/tasks/import-cycle.task.changed.json: not shipped
+  archify/modules/code-analysis/test/fixtures/tasks/import-cycle.task.json: not shipped
+  archify/modules/code-analysis/test/fixtures/tasks/import-cycle.task.md: not shipped
+  archify/modules/code-analysis/test/fixtures/tasks/module-cycle.task.json: not shipped
+  archify/modules/code-analysis/test/fixtures/tasks/module-cycle.task.md: not shipped
+  archify/modules/code-analysis/test/fixtures/tasks/raw-facts.json: not shipped
+  archify/modules/code-analysis/test/fixtures/ts-basic/expected.json: not shipped
+  archify/modules/code-analysis/test/fixtures/ts-basic/src/generated-table.mjs: not shipped
+  archify/modules/code-analysis/test/fixtures/ts-basic/src/index.mjs: not shipped
+  archify/modules/code-analysis/test/fixtures/ts-basic/src/lib/helper.mjs: not shipped
+  archify/modules/code-analysis/test/fixtures/ts-basic/src/lib/lazy.mjs: not shipped
+  archify/modules/code-analysis/test/fixtures/ts-basic/test/index.test.mjs: not shipped
+  archify/modules/code-analysis/test/fixtures/vue-2532-base-processExpression.ts: not shipped
+  archify/modules/code-analysis/test/fixtures/vue-2532-head-processExpression.ts: not shipped
+  archify/modules/code-analysis/test/fixtures/vue-2532.LICENSE: not shipped
+  archify/modules/code-analysis/test/fixtures/vue-2532.README.md: not shipped
+  archify/modules/code-analysis/test/function-source-range.test.mjs: not shipped
+  archify/modules/code-analysis/test/go-calls.test.mjs: not shipped
+  archify/modules/code-analysis/test/go-module.test.mjs: not shipped
+  archify/modules/code-analysis/test/graphs.test.mjs: not shipped
+  archify/modules/code-analysis/test/helpers.mjs: not shipped
+  archify/modules/code-analysis/test/import-review.test.mjs: not shipped
+  archify/modules/code-analysis/test/import-semantics.test.mjs: not shipped
+  archify/modules/code-analysis/test/imported-calls.test.mjs: not shipped
+  archify/modules/code-analysis/test/interactive.test.mjs: not shipped
+  archify/modules/code-analysis/test/internal-leak.test.mjs: not shipped
+  archify/modules/code-analysis/test/java-projects.test.mjs: not shipped
+  archify/modules/code-analysis/test/java-qualified-calls.test.mjs: not shipped
+  archify/modules/code-analysis/test/java-semantic.test.mjs: not shipped
+  archify/modules/code-analysis/test/module-summary.test.mjs: not shipped
+  archify/modules/code-analysis/test/nested-source-roots.test.mjs: not shipped
+  archify/modules/code-analysis/test/output-recovery.test.mjs: not shipped
+  archify/modules/code-analysis/test/overlay.test.mjs: not shipped
+  archify/modules/code-analysis/test/overview.test.mjs: not shipped
+  archify/modules/code-analysis/test/pull-request-impact.test.mjs: not shipped
+  archify/modules/code-analysis/test/pull-request.test.mjs: not shipped
+  archify/modules/code-analysis/test/python-calls.test.mjs: not shipped
+  archify/modules/code-analysis/test/python-launcher.test.mjs: not shipped
+  archify/modules/code-analysis/test/python-source.test.mjs: not shipped
+  archify/modules/code-analysis/test/question-calls.test.mjs: not shipped
+  archify/modules/code-analysis/test/question-incoming.test.mjs: not shipped
+  archify/modules/code-analysis/test/review-regressions.test.mjs: not shipped
+  archify/modules/code-analysis/test/review.test.mjs: not shipped
+  archify/modules/code-analysis/test/run-extract.mjs: not shipped
+  archify/modules/code-analysis/test/rust-calls.test.mjs: not shipped
+  archify/modules/code-analysis/test/scc.test.mjs: not shipped
+  archify/modules/code-analysis/test/self-check.test.mjs: not shipped
+  archify/modules/code-analysis/test/source-changes.test.mjs: not shipped
+  archify/modules/code-analysis/test/source-identity.test.mjs: not shipped
+  archify/modules/code-analysis/test/source-panel.test.mjs: not shipped
+  archify/modules/code-analysis/test/standalone.test.mjs: not shipped
+  archify/modules/code-analysis/test/task-command-shell.test.mjs: not shipped
+  archify/modules/code-analysis/test/task-fixtures.mjs: not shipped
+  archify/modules/code-analysis/test/task.test.mjs: not shipped
+  archify/modules/code-analysis/test/ts-multi-repo-probe.mjs: not shipped
+  archify/modules/code-analysis/test/ts-official-cases.mjs: not shipped
+  archify/modules/code-analysis/test/ts-official-definitions.test.mjs: not shipped
+  archify/modules/code-analysis/test/ts-official-modules.test.mjs: not shipped
+  archify/modules/code-analysis/test/ts-official-oracle.mjs: not shipped
+  archify/modules/code-analysis/test/ts-official-projects.test.mjs: not shipped
+  archify/modules/code-analysis/test/ts-official-syntax.test.mjs: not shipped
+  archify/modules/code-analysis/test/ts-projects.test.mjs: not shipped
+  archify/modules/code-analysis/test/ts-real-project-acceptance.mjs: not shipped
+  archify/modules/code-analysis/test/ts-real-repo-probe.mjs: not shipped
+  archify/modules/code-analysis/test/ts-sdk.test.mjs: not shipped
+  archify/modules/code-analysis/test/ts-snapshot.test.mjs: not shipped
+  archify/modules/code-analysis/test/ts-upstream-alignment.test.mjs: not shipped
+  archify/modules/code-analysis/test/ts-upstream-cases.json: not shipped
+  archify/modules/code-analysis/test/ts-upstream-inventory.mjs: not shipped
+  archify/modules/code-analysis/test/ts-upstream-ledger.test.mjs: not shipped
+  archify/modules/code-analysis/test/ts-upstream-syntax-probe.mjs: not shipped
+  archify/modules/code-analysis/test/ts-version-probe.mjs: not shipped
+  archify/modules/code-analysis/test/verification-history.test.mjs: not shipped
+  archify/modules/code-analysis/test/verification.test.mjs: not shipped
+  archify/modules/code-analysis/test/workbench.test.mjs: not shipped
+  archify/package-lock.json: not shipped
+  archify/scripts/generate-brand-marks.mjs: not shipped
+  archify/scripts/generate-validators.mjs: not shipped
+
+  Every file under these other top-level entries of the upstream repository
+  is not shipped:
+
+  .agents/: not shipped
+  .coderabbit.yaml: not shipped
+  .gitattributes: not shipped
+  .github/: not shipped
+  .gitignore: not shipped
+  AGENTS.md: not shipped
+  CHANGELOG.md: not shipped
+  CLAUDE.md: not shipped
+  CONTRIBUTING.md: not shipped
+  DESIGN.md: not shipped
+  LICENSE: not shipped (byte-identical to archify/LICENSE, which package/ ships)
+  LICENSE-MIT: not shipped (byte-identical to archify/LICENSE-MIT, which package/ ships)
+  NOTICE: not shipped (byte-identical to archify/NOTICE, which package/ ships)
+  PRODUCT.md: not shipped
+  README.md: not shipped
+  README_EN.md: not shipped
+  README_JA.md: not shipped
+  README_KO.md: not shipped
+  README_ZH.md: not shipped
+  REVIEWING.md: not shipped
+  ROADMAP.md: not shipped
+  SECURITY.md: not shipped
+  THIRD_PARTY_NOTICES.md: not shipped (byte-identical to archify/THIRD_PARTY_NOTICES.md, which package/ ships)
+  archify-pr/: not shipped
+  archify.zip: not shipped (the archive itself; its contents form package/)
+  benchmarks/: not shipped
+  community/: not shipped
+  docs/: not shipped
+  examples/: not shipped
+  experiments/: not shipped
+  integrations/: not shipped
+  journal/: not shipped
+  llms.txt: not shipped
+  package.json: not shipped
+  pnpm-lock.yaml: not shipped
+  pnpm-workspace.yaml: not shipped
+  scripts/: not shipped
+  test/: not shipped
+  tools/: not shipped
+  viewer/: not shipped
+  website/: not shipped
