@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "icm-architect",
+  "label": "ICM architect",
+  "description": "Design a process, idea or body of knowledge into an ICM workspace where folder structure is the agent architecture, or restructure an existing folder, repo or vault into one.",
+  "kind": "skills",
+  "license": "MIT",
+  "upstream": "https://github.com/RinDig/icm-architect",
+  "upstream_commit": "8bc2f5610d3843b3ffa31a142effe6b6337fef3c",
+  "vetting": {
+    "status": "passed",
+    "vetted": "2026-12-06"
+  },
+  "sets": [
+    {
+      "id": "icm-architect",
+      "label": "ICM architect",
+      "description": "The icm-architect skill with its five form references, workspace templates and the link, index, quote and graph scripts.",
+      "skills": [
+        "icm-architect"
+      ]
+    }
+  ]
+}

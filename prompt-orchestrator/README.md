@@ -15,8 +15,8 @@ This repo ships **73 core skills/workflows** as a single canonical source (`skil
 | **Gemini CLI** | `.agents/skills/<name>/SKILL.md`: Skills framework | `.gemini/commands/<name>.toml` → `/<name>` |
 | **Antigravity** | Workspace: `.agents/skills/<name>/SKILL.md`; global: `~/.gemini/config/plugins/prompt-orchestrator/skills/<name>/SKILL.md` | Native skill invocation; browse `/` in a fresh session |
 | **Windsurf** | `.windsurf/rules/orchestrator.md`: always-on Cascade context | `.windsurf/workflows/<name>.md` → `/<name>` |
-| **Any other Agent-Skills-compliant tool** | `.agents/skills/<name>/SKILL.md` | — |
-| **Anything else** | `AGENTS.md` at the repo root: the plain-text fallback nearly every coding agent reads | — |
+| **Any other Agent-Skills-compliant tool** | `.agents/skills/<name>/SKILL.md` | none |
+| **Anything else** | `AGENTS.md` at the repo root: the plain-text fallback nearly every coding agent reads | none |
 
 See [`INTEGRATIONS.md`](./INTEGRATIONS.md) for the full generated compatibility map (every one of the 73 core skills/workflows, listed with its `/name`, argument hint, and description): it's regenerated automatically, so it never drifts from the source.
 
@@ -208,6 +208,7 @@ packs per set. `packs/README.md` describes pack format v1, including the optiona
 | `cyber-skills` | skills | 10 | 818 community cybersecurity skills by mukul975 (Apache-2.0), one set per security domain |
 | `fable-method` | skills | 3 | The Fable method (intent gate, evidence, verification, honest delivery) with a judge and a staged loop, written so cheaper models can follow it (MIT) |
 | `fable-thinking` | skills | 1 | A reasoning protocol distilled from Claude Fable 5.1, with 18 domain playbooks (MIT) |
+| `icm-architect` | skills | 1 | Design a process, idea or body of knowledge into an ICM workspace (folder structure as agent architecture) or restructure a folder into one, with templates and link, index, quote and graph scripts (MIT) |
 | `logo-design` | skills | 1 | Logo and brand-mark design with references, SVG scripts and the logo library catalog (MIT) |
 | `playwright-cli` | skills | 1 | Browser automation and Playwright test authoring through the Microsoft playwright-cli command, pinned in a private npm prefix (Apache-2.0) |
 | `procable` | release | 1 | The offline design skill, installed from a release pinned by digest (Apache-2.0) |
