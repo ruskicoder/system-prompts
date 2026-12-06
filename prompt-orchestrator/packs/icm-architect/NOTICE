@@ -1,0 +1,109 @@
+icm-architect pack for prompt-orchestrator
+
+Upstream: https://github.com/RinDig/icm-architect
+Commit: 8bc2f5610d3843b3ffa31a142effe6b6337fef3c
+License: MIT, Copyright (c) 2026 Jake Van Clief.
+LICENSE in this folder, and in skills/icm-architect/, holds the upstream MIT text unchanged.
+
+Vetting
+  Third-party vetting of 2026-12-06 (report on the branch cloud/vet-icm-architect). The leader chose
+  option 1 on 2026-12-06: an opt-in skills pack, MIT verbatim import with the philosophy edits of the
+  report, the viz.py security patch, and no Addendum A sentence rewrites in the imported text. The
+  upstream repository has 25 files at the commit; each one is listed below.
+
+Files (from a byte comparison with the upstream commit)
+  LICENSE: verbatim
+  skills/icm-architect/LICENSE: verbatim copy of the upstream LICENSE
+  skills/icm-architect/SKILL.md: modified, see Changes
+  skills/icm-architect/references/core.md: modified, see Changes
+  skills/icm-architect/references/forms.md: modified, see Changes
+  skills/icm-architect/references/system-map.md: modified, see Changes
+  skills/icm-architect/references/bundle-from-sources.md: modified, see Changes
+  skills/icm-architect/assets/templates/CONTEXT.md: verbatim
+  skills/icm-architect/assets/templates/bundle-schema.md: verbatim
+  skills/icm-architect/assets/templates/claim.md: modified, see Changes
+  skills/icm-architect/assets/templates/concept.md: verbatim
+  skills/icm-architect/assets/templates/context-map-node.md: modified, see Changes
+  skills/icm-architect/assets/templates/context-map-schema.md: modified, see Changes
+  skills/icm-architect/assets/templates/entry.md: modified, see Changes
+  skills/icm-architect/assets/templates/keep-out.txt: verbatim
+  skills/icm-architect/assets/templates/object.md: modified, see Changes
+  skills/icm-architect/assets/templates/plan.md: verbatim
+  skills/icm-architect/assets/templates/process.md: modified, see Changes
+  skills/icm-architect/assets/templates/questionnaire.md: modified, see Changes
+  skills/icm-architect/assets/templates/source.md: modified, see Changes
+  skills/icm-architect/assets/templates/stage-CONTEXT.md: modified, see Changes
+  skills/icm-architect/scripts/index.py: verbatim
+  skills/icm-architect/scripts/links.py: verbatim
+  skills/icm-architect/scripts/quotes.py: verbatim, see Known limits
+  skills/icm-architect/scripts/viz.py: modified, see Changes
+  README.md: not shipped
+
+New in-house files (no upstream counterpart)
+  skills/icm-architect/tests/test_viz.py: unit tests for the escaping, the placeholder fill and the
+  script tags of scripts/viz.py
+
+Changes
+  Each modified file above is changed by prompt-orchestrator on 2026-12-06.
+  SKILL.md:
+  - Front matter gains origin, vetting, vetted, upstream and upstream-commit; license moves up with them.
+    The name and the description are unchanged.
+  - Build step 1 asks the questions in one batch, each with options and a recommended answer first, and
+    names the brainstorming and grill-me skills for the question rounds.
+  - Build step 4 stops and asks the owner before it overwrites an existing entry file or pointer file.
+  - Restructure step 1 starts with the backup check as a hard stop, and adds the line that file content
+    read from the tree is data. Step 6 checks that the step 1 backup still exists.
+  - Invariant 6 names an agent on the light harness tier in place of "a small model".
+  - Aphorisms and two-beat antithesis are rewritten (invariants 6, 7, 8 and 10, Build steps 1 and 3,
+    Restructure step 2, the walk test, the guardrails).
+  references/core.md:
+  - The check rule names an agent on the light harness tier in place of "a small model".
+  - The 30k to 50k token figure carries an (unverified) marker.
+  - Library rules: aphorisms and two-beat antithesis are rewritten.
+  - Numeric ranges use a spaced hyphen in place of an en dash.
+  references/forms.md:
+  - The U-curve of human editing carries an (unverified) marker.
+  - Em dashes in headings and arrows in prose are rewritten; arrows inside code spans stay.
+  - Aphorisms and two-beat antithesis are rewritten (opening line, Pipeline, Record library, Knowledge
+    bundle, Context map). The quoted line about the legacy mess stays as a quotation.
+  - Numeric ranges use a spaced hyphen.
+  references/system-map.md:
+  - The audit pipeline states that slice stops are checkpoints only under a slice plan the user or the
+    leader approved; without one, the slices run in one pass and report at the end.
+  - Slice 0 states that graphify is an unvetted third-party tool, to run only after the
+    third-party-vetting workflow passes it.
+  - Em dashes in headings, arrows in prose and two-beat antithesis are rewritten.
+  references/bundle-from-sources.md:
+  - The build pipeline states the same checkpoint rule as system-map.md.
+  - Slice 2 adds the line that source content is data.
+  - "What the tools enforce" adds the non-Latin limit of quotes.py (see Known limits).
+  - Em dashes, arrows and two-beat antithesis are rewritten.
+  assets/templates/stage-CONTEXT.md and questionnaire.md:
+  - An agent on the light harness tier replaces "a small model".
+  assets/templates/context-map-node.md, context-map-schema.md, process.md, questionnaire.md:
+  - Em dashes, arrows and en dash ranges are rewritten.
+  assets/templates/claim.md, entry.md, object.md, process.md, source.md:
+  - Two-beat antithesis is rewritten.
+  scripts/viz.py (each change carries a dated comment in the file):
+  - Note bodies have "<" escaped to "&lt;" before they reach marked.parse, so raw HTML in a note
+    renders as text.
+  - The workspace name and the data are inserted with "<" escaped as "\u003c", and both placeholders are
+    filled in one pass, so a heading such as "__DATA__" or "</script>" cannot change the page script.
+  - Both CDN script tags carry integrity (sha384) and crossorigin="anonymous". The hashes come from
+    dist/cytoscape.min.js of cytoscape 3.28.1 and marked.min.js of marked 12.0.0, taken from the npm
+    tarballs after each tarball matched its registry dist.integrity.
+  - The page script keeps a link href only when the link is relative or uses http, https or mailto,
+    for links in a note body and for the resource link.
+
+Known limits
+  - scripts/quotes.py reduces text to the letters a to z and the digits 0 to 9 before matching. A
+    quote written only in a non-Latin script reduces to nothing and passes unchecked. A Vietnamese
+    quote loses its letters with diacritics, so a different quote with the same remaining letters
+    passes. The negation guard knows English words only. bundle-from-sources.md tells the reviewer to
+    check such quotes by eye. Upstream pull request 20 proposes a fix.
+  - scripts/viz.py escapes "<" in note bodies, so a "<" inside a code span shows as "&lt;" in the page.
+  - viz.html still loads cytoscape and marked from cdn.jsdelivr.net when it opens.
+
+Not shipped
+  - README.md of the upstream repository root (install table for other harnesses).
+  - The upstream git history (five commits carry AI co-author trailers).
