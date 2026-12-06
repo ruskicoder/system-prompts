@@ -188,7 +188,8 @@ class ProseTests(unittest.TestCase):
 
     def test_pack_skills_are_exempt_pack_docs_are_not(self):
         bad = "Install it \u2014 then run it.\n"
-        names = ("packs/p/skills/s/SKILL.md", "po/packs/p/skills/s/references/x.md", "po/packs/p/README.md")
+        names = ("packs/p/skills/s/SKILL.md", "po/packs/p/skills/s/references/x.md",
+                 "packs/p/package/docs/guide.md", "po/packs/p/package/references/y.md", "po/packs/p/README.md")
         with tempfile.TemporaryDirectory() as tmp:
             for rel in names:
                 (Path(tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -198,6 +199,7 @@ class ProseTests(unittest.TestCase):
         self.assertEqual(gates(out), ["prose.em-dash"], out)
         self.assertIn("po/packs/p/README.md", out)
         self.assertNotIn("SKILL.md", out)
+        self.assertNotIn("/package/", out)
 
     def test_changed_files_only(self):
         with tempfile.TemporaryDirectory() as tmp:
