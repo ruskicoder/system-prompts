@@ -340,6 +340,14 @@ class RenderTests(unittest.TestCase):
         self.assertFalse(any(a["effort"] == "low" for a in agents))
         self.assertEqual([], render.description_overlap(agents))
 
+    def test_summary_limit_matches_the_word_limit_in_the_body(self):
+        agent = render.load_agents()[0]
+        self.assertEqual([], render.validate_agent(agent))
+        wrong = dict(agent, summary_limit=agent["summary_limit"] + 1)
+        self.assertIn("summary_limit must equal the 'within N words' limit in the body", render.validate_agent(wrong))
+        no_limit_text = dict(agent, body=agent["body"].replace("within", "inside"))
+        self.assertIn("summary_limit must equal the 'within N words' limit in the body", render.validate_agent(no_limit_text))
+
 
 class InstallerTests(TempHome):
     def test_claude_install_and_uninstall_round_trip(self):

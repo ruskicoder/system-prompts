@@ -86,6 +86,10 @@ def validate_agent(agent: dict) -> list[str]:
         errors.append("isolation must be none or worktree")
     if len(str(agent.get("description", ""))) > 300:
         errors.append("description over 300 characters")
+    limit = agent.get("summary_limit")
+    stated = re.search(r"within (\d+) words", agent.get("body", ""))
+    if limit is not None and (not stated or int(stated.group(1)) != limit):
+        errors.append("summary_limit must equal the 'within N words' limit in the body")
     return errors
 
 
