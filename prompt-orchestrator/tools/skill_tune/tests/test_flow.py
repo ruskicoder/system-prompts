@@ -126,6 +126,9 @@ class FlowTest(FakeClaude):
         patch = (bundle / "promotion.patch").read_text()
         self.assertIn("+expectation 1.1 met", patch)
         subprocess.run(["git", "apply", "--check", str(bundle / "promotion.patch")], cwd=self.top, check=True)
+        closed = self.ok("status", "--run", run_id)  # the worktree is gone, the tuning scores stay
+        self.assertFalse((Run.find(self.po, run_id).dir / "worktree").exists())
+        self.assertTrue(all(c["tune_score"] is not None for c in closed["candidates"]), closed["candidates"])
         self.assertFalse((Run.find(self.po, run_id).dir / "worktree").exists())
         self.assertEqual(1, git(self.top, "worktree", "list").count("\n"))
         self.assertEqual(refs, git(self.top, "for-each-ref") + git(self.top, "rev-parse", "HEAD"))

@@ -587,6 +587,7 @@ def status(root: Path, run_id: str) -> dict:
     entries = run.ledger.read()
     slots = [e for e in entries if e.get("type") == "slot"]
     holds = tune_holds(run) if data["candidates"] and (run.dir / "worktree").exists() else {}
+    kept = data.get("tune_scores", {})  # saved by bundle, which removes the worktree the scores are read from
     if data["state"] == "running":
         reason = stop_reason(run) if data["champion"] in holds else None
         step = "continue" if any(c["status"] == "evaluating" for c in data["candidates"]) else (
@@ -598,7 +599,7 @@ def status(root: Path, run_id: str) -> dict:
         "run_id": data["run_id"], "skill": data["skill"], "state": data["state"], "result": data["result"],
         "champion": data["champion"], "parent": data["parent"], "nominee": data["nominee"],
         "candidates": [{"id": c["id"], "status": c["status"], "round": c["round"],
-                        "tune_score": score(holds[c["id"]]) if c["id"] in holds else None}
+                        "tune_score": score(holds[c["id"]]) if c["id"] in holds else kept.get(c["id"])}
                        for c in data["candidates"]],
         "used": {"target_processes": len(slots),
                  "grader_calls": sum(1 for e in slots if e.get("graded")),
@@ -625,6 +626,8 @@ def bundle(root: Path, run_id: str) -> Path:
                                                          "hard_regression": "3 of 3 to 1 of 3 or fewer"})
             write_json(out / "gate.json", gate_record)
         (out / "summary.md").write_text(summary(run), encoding="utf-8")
+        scores = {cid: score(h) for cid, h in tune_holds(run).items()}
+        run.mutate(lambda d: d.update(tune_scores=scores))
         wt.remove(root, run.dir / "worktree")
     run.set_state("closed")
     return out
