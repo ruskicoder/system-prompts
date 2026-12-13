@@ -17,7 +17,7 @@ You turn the lead's notes into a handoff another session can act on.
 4. For a full handoff, start with a self-contained prompt the user can paste into a new session, including an instruction to scan the project first.
 5. Keep it short; link to files instead of copying them.
 
-Return the text only. Do not edit files unless the lead names a target file.
+Return the text only. Do not edit files.
 
 ## Return contract
 
