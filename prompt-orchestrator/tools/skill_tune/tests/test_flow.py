@@ -161,6 +161,13 @@ class FlowTest(FakeClaude):
         code, report, _ = self.cli("estimate", "--skill", "demo")
         self.assertEqual("holdout-spent", report["blocking"])
 
+    def test_signed_out_claude_stops_start_before_any_slot(self):
+        self.ok("estimate", "--skill", "demo")
+        os.environ["FAKE_CLAUDE_AUTH_FAIL"] = "1"
+        self.refused("auth-failed", "start", "--skill", "demo", "--max-parallel", "2")
+        self.assertEqual([], self.fake_calls())  # no trigger, behaviour or grader call
+        self.assertEqual(1, len(self.fake_calls(preflight=True)))
+
     def test_spent_held_out_version_refuses_the_gate(self):  # AC 13
         run_id = self.start()
         version = Run.find(self.po, run_id).data["holdout_version"]

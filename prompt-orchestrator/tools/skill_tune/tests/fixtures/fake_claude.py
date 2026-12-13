@@ -8,6 +8,8 @@ and the log file named by FAKE_CLAUDE_LOG.
   transcript.
 - Meta run (tools Read Edit Write Glob Grep): edits nothing and replies with a fixed intent.
   FAKE_CLAUDE_FAIL=1 makes it exit 1 with no output.
+- Preflight (prompt "Reply with the single word ok"): replies ok; FAKE_CLAUDE_AUTH_FAIL=1 makes it fail
+  with an authentication error.
 - Behaviour run: the final reply is the text of every installed SKILL.md. A prompt holding
   [crash] exits 1 with no output.
 
@@ -43,7 +45,14 @@ note("start")
 time.sleep(float(os.environ.get("FAKE_CLAUDE_SLEEP", "0")))
 skills = sorted(Path(".claude/skills").glob("*/SKILL.md"))
 
-if "grading.json" in prompt:
+if prompt.startswith("Reply with the single word ok"):
+    if os.environ.get("FAKE_CLAUDE_AUTH_FAIL") == "1":
+        print(json.dumps({"type": "result", "is_error": True,
+                          "result": "Failed to authenticate: OAuth session expired and could not be refreshed"}))
+        note("end")
+        sys.exit(1)
+    print(json.dumps({"type": "result", "is_error": False, "result": "ok"}))
+elif "grading.json" in prompt:
     expectations = json.loads(re.search(r"^- expectations: (.*)$", prompt, re.M).group(1))
     transcript = Path(re.search(r"^- transcript_path: (.*)$", prompt, re.M).group(1)).read_text(encoding="utf-8")
     target = re.search(r"Write grading.json to (.*)\.$", prompt, re.M).group(1)

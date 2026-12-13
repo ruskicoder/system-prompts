@@ -11,7 +11,7 @@ from tools.skill_tune.runners import META_AGENT, META_TOOLS, meta_command, meta_
 EXPECTED_FLAGS = ["--output-format", "stream-json", "--verbose", "--model", "sonnet",
                   "--setting-sources", "", "--strict-mcp-config", "--permission-mode", "dontAsk",
                   "--tools", "Read", "Edit", "Write", "Glob", "Grep",
-                  "--allowedTools", "Read", "Edit", "Write", "Glob", "Grep"]
+                  "--allowedTools", "Read(./**)", "Glob(./**)", "Grep(./**)", "Edit(./edit/**)", "Write(./edit/**)"]
 # Tools that run commands or reach the network. None may appear on the Meta command line.
 FORBIDDEN = ("Bash", "WebFetch", "WebSearch", "Task", "Agent", "NotebookEdit", "--mcp-config", "--add-dir",
              "--dangerously-skip-permissions", "bypassPermissions")

@@ -46,14 +46,21 @@ run file. Champion and nominee share one grader tier inside a gate.
 The lead never spawns `skill-tuner` as a subagent inside the repository. `brief` starts it as a
 headless `claude -p` process: the role text of `harness/agents/skill-tuner.md` and the brief are the
 prompt, the scratch folder is the working directory, and the command line carries
-`--tools Read Edit Write Glob Grep` with the same `--allowedTools`, `--setting-sources ""`,
+`--tools Read Edit Write Glob Grep`, path-scoped `--allowedTools` rules (`Read(./**)`, `Glob(./**)`,
+`Grep(./**)`, `Edit(./edit/**)`, `Write(./edit/**)`, relative to the scratch folder), `--setting-sources ""`,
 `--strict-mcp-config` and `--permission-mode dontAsk`. No Bash and no network tool. The tool applies
 the memory floor before the start and records the process in `procs.json`, so `halt` stops it. One
 `brief` starts one process, which counts as one slot against `--max-parallel` of the commands running
 beside it.
 
-The smoke run must show that the worker cannot read files outside the scratch folder. A tool
-allowlist field in the agent renderer is a separate, later change.
+A smoke run on 2026-12-13 showed that bare tool names in `--allowedTools` let the worker read any file
+the user can read, including `evals/`. With the path-scoped rules above, the same probe was denied for
+reads, Glob, Grep and writes outside the scratch folder, while a read inside it and an edit under
+`edit/` succeeded. Repeat the probe after any change to the Meta command line. A tool allowlist field in
+the agent renderer is a separate, later change.
+
+Every command that runs slots first makes one tiny `claude` call. A signed-out or expired login stops
+the command with `auth-failed`, because `run_eval.py` would otherwise read it as "not triggered".
 
 ## Flow
 
