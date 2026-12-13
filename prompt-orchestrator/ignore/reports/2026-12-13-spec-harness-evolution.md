@@ -208,7 +208,7 @@ Our release rule in `harness/HARNESS.md` section 5 defines a gap as "an expectat
 
 ### 4.2 Nominee
 
-When the tuning phase stops, the tool picks the nominee. The nominee is the evaluated candidate with the highest tuning score. On a tie it is the smaller body, then the earlier candidate. A candidate becomes nominee only when its tuning score exceeds the champion's tuning score by at least the gain threshold of section 4.3. Otherwise the run closes with the result `no-nominee`, and no held-out slot runs.
+When the tuning phase stops, the tool picks the nominee. The nominee is the evaluated candidate with the highest tuning score. On a tie it is the smaller body, then the earlier candidate. A candidate becomes nominee only when its tuning score exceeds the champion's tuning score by at least the gain threshold of section 4.3, computed over the scored tuning units. Otherwise the run closes with the result `no-nominee`, and no held-out slot runs.
 
 The tool writes the nominee id to the run file and the ledger before it starts a held-out slot. After that write, the nominee cannot change for this run.
 
@@ -238,7 +238,7 @@ A passed gate yields `gate-pass` and a promotion patch (section 6.4). A failed g
 | Target kind | Editable files |
 |---|---|
 | Skill `<name>` | the body of `skills/<name>.md`, the `description` value in its front matter, and `skills/<name>/references/*.md` |
-| Agent prompt `<name>` (phase 2 only, section 9) | the body of `harness/agents/<name>.md` below the front matter |
+| Agent prompt `<name>` (only after the leader approves it, section 11; not in phases 0 to 5) | the body of `harness/agents/<name>.md` below the front matter |
 
 Front-matter keys other than `description` are fixed (`name`, `origin`, `vetting`, `vetted`, `license`, `upstream`, `upstream-commit`, `argument-hint`). Scripts, assets and non-Markdown files inside a skill folder are fixed.
 
