@@ -67,7 +67,7 @@ class FakeClaude(unittest.TestCase):
         shutil.copy2(FIXTURES / "fake_claude.py", fake)
         fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
         self.log = self.tmp / "fake-claude.log"
-        old = {k: os.environ.get(k) for k in ("PATH", "FAKE_CLAUDE_LOG", "FAKE_CLAUDE_SLEEP")}
+        old = {k: os.environ.get(k) for k in ("PATH", "FAKE_CLAUDE_LOG", "FAKE_CLAUDE_SLEEP", "FAKE_CLAUDE_FAIL")}
 
         def restore() -> None:
             for key, value in old.items():
@@ -79,6 +79,7 @@ class FakeClaude(unittest.TestCase):
         os.environ["PATH"] = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
         os.environ["FAKE_CLAUDE_LOG"] = str(self.log)
         os.environ.pop("FAKE_CLAUDE_SLEEP", None)
+        os.environ.pop("FAKE_CLAUDE_FAIL", None)
         if shutil.which("claude") != str(fake):
             self.fail(f"claude resolves to {shutil.which('claude')}, not the fake")
         from tools.skill_tune import procs

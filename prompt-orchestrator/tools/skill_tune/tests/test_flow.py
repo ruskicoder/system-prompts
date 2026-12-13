@@ -1,18 +1,24 @@
 """End-to-end runs of the command line against the fixture repository and the fake claude.
 
-Covers AC 1, 2, 3, 6, 7, 8, 10, 11, 12, 13, 14, 16, 17 (state side), 18 and 19.
+Covers AC 1, 2, 3, 6, 7, 8, 10, 11, 12, 13, 14, 16, 17 (state side), 18 and 19, and the headless
+Meta worker that brief starts.
 """
 import contextlib
 import io
 import json
+import os
 import subprocess
+import threading
+import time
 import unittest
 from pathlib import Path
 
 from helpers import FakeClaude, git, make_repo, snapshot_tree
-from tools.skill_tune import read_json
+from tools.skill_tune import Refusal, read_json
+from tools.skill_tune import run as runs
 from tools.skill_tune.cli import main
 from tools.skill_tune.run import Run
+from tools.skill_tune.runners import META_TOOLS
 
 HOLDOUT_PROMPTS = ("Review case 1.", "Review case 2.")
 
@@ -55,8 +61,7 @@ class FlowTest(FakeClaude):
         path.write_text(text.replace(old, new))
 
     def ingest(self, run_id: str, scratch: Path) -> dict:
-        return self.ok("ingest", "--run", run_id, "--scratch", str(scratch), "--intent", "test edit",
-                       "--max-parallel", "4")
+        return self.ok("ingest", "--run", run_id, "--scratch", str(scratch), "--max-parallel", "4")
 
     def holdout_ids(self, run_id: str) -> list[str]:
         return Run.find(self.po, run_id).split["holdout"]
@@ -235,6 +240,67 @@ class FlowTest(FakeClaude):
         gate = self.ok("gate", "--run", run_id, "--max-parallel", "2")  # gate ends tuning from a paused run
         self.assertEqual(("closed", "no-nominee"), (gate["state"], gate["result"]))
         self.refused("wrong-state", "halt", "--run", run_id)
+
+    # -------------------------------------------------------------- the Meta worker
+
+    def test_brief_runs_the_meta_worker_headless_in_the_scratch_folder(self):
+        run_id = self.start()
+        calls = len(self.fake_calls())
+        result = self.ok("brief", "--run", run_id, "--mode", "normal")
+        scratch = Path(result["scratch"])
+        self.assertEqual("fake intent: tightened the rules", result["intent"])
+        meta = self.fake_calls()[calls:]
+        self.assertEqual(1, len(meta))
+        self.assertEqual(str(scratch.resolve()), meta[0]["cwd"])
+        self.assertEqual(list(META_TOOLS), meta[0]["tools"])
+        self.assertNotIn("Bash", meta[0]["args"])
+        self.assertIn("--strict-mcp-config", meta[0]["args"])
+        self.assertEqual(1, self.ok("status", "--run", run_id)["used"]["meta_spawns"])
+        self.edit(scratch, "- flags a swallowed exception\n", "- flags a swallowed exception\nexpectation 3.1 met\n")
+        self.ingest(run_id, scratch)
+        card = Run.find(self.po, run_id).cards()[-1]
+        self.assertEqual("claim: fake intent: tightened the rules", card["intent_claim"])
+
+    def test_failed_meta_worker_withdraws_the_brief(self):
+        run_id = self.start()
+        os.environ["FAKE_CLAUDE_FAIL"] = "1"
+        self.refused("meta-failed", "brief", "--run", run_id, "--mode", "normal")
+        run = Run.find(self.po, run_id)
+        self.assertEqual([], run.data["briefs"])
+        self.assertFalse((run.dir / "scratch" / "brief-001").exists())
+        self.assertEqual("runner-error", [e for e in run.ledger.read() if e.get("type") == "meta"][-1]["status"])
+        del os.environ["FAKE_CLAUDE_FAIL"]
+        scratch = Path(self.ok("brief", "--run", run_id, "--mode", "normal")["scratch"])
+        self.assertEqual("brief-001", scratch.name)
+        self.assertEqual(2, self.ok("status", "--run", run_id)["used"]["meta_spawns"])
+
+    def test_halt_stops_a_running_meta_worker(self):  # AC 17 for the Meta process
+        run_id = self.start()
+        run = Run.find(self.po, run_id)
+        os.environ["FAKE_CLAUDE_SLEEP"] = "60"
+        outcome = []
+
+        def brief() -> None:
+            try:
+                outcome.append(runs.brief(self.po, run_id, "normal"))
+            except Refusal as refusal:
+                outcome.append(refusal.code)
+        worker = threading.Thread(target=brief)
+        began = time.monotonic()
+        worker.start()
+        deadline = time.monotonic() + 20
+        while not read_json(run.procs.path, {}) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        [record] = read_json(run.procs.path, {}).values()
+        self.assertEqual("meta brief-001", record["label"])
+        self.refused("meta-running", "ingest", "--run", run_id, "--scratch", str(run.dir / "scratch" / "brief-001"),
+                     "--max-parallel", "2")
+        self.assertEqual(1, len(self.ok("halt", "--run", run_id)["stopped_process_groups"]))
+        worker.join(20)
+        self.assertFalse(worker.is_alive())
+        self.assertLess(time.monotonic() - began, 30)
+        self.assertEqual(["meta-failed"], outcome)
+        self.assertEqual("paused", run.data["state"])
 
     def test_class_override_is_recorded(self):
         run_id = self.start()

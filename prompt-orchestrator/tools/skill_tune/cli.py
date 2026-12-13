@@ -33,11 +33,10 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--neighbours", default="", help="up to 2 skills, comma separated, checked after a gate pass")
     cmd = add("start", "create the run and the worktree, freeze the split, run the champion", run=False, parallel=True)
     cmd.add_argument("--skill", required=True)
-    cmd = add("brief", "prepare the scratch folder for the next candidate")
+    cmd = add("brief", "prepare the scratch folder and run the Meta worker there, headless")
     cmd.add_argument("--mode", required=True, choices=runs.MODES, help="power mode from the harness tag")
     cmd = add("ingest", "read edit/, check and evaluate the candidate", parallel=True)
     cmd.add_argument("--scratch", required=True, type=Path)
-    cmd.add_argument("--intent", required=True, help="the worker's statement of intent, stored as a claim")
     add("continue", "run the slots missing after an interruption", parallel=True)
     add("halt", "stop the processes this tool recorded and pause the run")
     add("gate", "fix the nominee, run the held-out slots and decide", parallel=True)
@@ -63,9 +62,9 @@ def dispatch(args: argparse.Namespace, root: Path):
     if args.command == "start":
         return runs.status(root, runs.start(root, args.skill, args.max_parallel)["run_id"])
     if args.command == "brief":
-        return {"scratch": str(runs.brief(root, args.run, args.mode)), "spawn": "skill-tuner"}
+        return runs.brief(root, args.run, args.mode)
     if args.command == "ingest":
-        return runs.ingest(root, args.run, args.scratch, args.intent, args.max_parallel)
+        return runs.ingest(root, args.run, args.scratch, args.max_parallel)
     if args.command == "continue":
         runs.cont(root, args.run, args.max_parallel)
         return runs.status(root, args.run)

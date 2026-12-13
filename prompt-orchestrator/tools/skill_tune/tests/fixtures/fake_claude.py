@@ -6,8 +6,12 @@ and the log file named by FAKE_CLAUDE_LOG.
   appears in the installed skill's description.
 - Grader call (prompt names grading.json): an expectation passes when its text appears in the
   transcript.
+- Meta run (tools Read Edit Write Glob Grep): edits nothing and replies with a fixed intent.
+  FAKE_CLAUDE_FAIL=1 makes it exit 1 with no output.
 - Behaviour run: the final reply is the text of every installed SKILL.md. A prompt holding
   [crash] exits 1 with no output.
+
+Every log line carries the arguments without the prompt, so tests can check the command line.
 """
 import json
 import os
@@ -25,13 +29,14 @@ if "--tools" in args:
             break
         tools.append(value)
 log = os.environ.get("FAKE_CLAUDE_LOG")
+flags = args[:args.index("-p")] + args[args.index("-p") + 2:]
 
 
 def note(event):
     if log:
         with open(log, "a", encoding="utf-8") as handle:
             handle.write(json.dumps({"pid": os.getpid(), "event": event, "t": time.time(), "cwd": os.getcwd(),
-                                     "tools": tools}) + "\n")
+                                     "tools": tools, "args": flags}) + "\n")
 
 
 note("start")
@@ -55,6 +60,11 @@ elif tools == ["Skill", "Read", "Glob", "Grep"]:
         print(json.dumps({"type": "assistant", "message": {"content": [
             {"type": "tool_use", "name": "Skill", "input": {"skill": name}}]}}), flush=True)
     print(json.dumps({"type": "result", "result": "done"}), flush=True)
+elif tools == ["Read", "Edit", "Write", "Glob", "Grep"]:
+    if os.environ.get("FAKE_CLAUDE_FAIL") == "1":
+        note("end")
+        sys.exit(1)
+    print(json.dumps({"type": "result", "result": "fake intent: tightened the rules"}))
 else:
     if "[crash]" in prompt:
         note("end")

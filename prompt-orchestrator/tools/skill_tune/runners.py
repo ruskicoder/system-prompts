@@ -13,16 +13,21 @@ import sys
 import tempfile
 from pathlib import Path
 
+from .candidate import front_matter
 from .evalset import Item
 from .procs import ProcessTable, RunnerError
 
 CLAUDE = "claude"
 TARGET_TOOLS = ("Skill", "Read", "Glob", "Grep", "Bash", "Write", "Edit")
 GRADER_TOOLS = ("Read", "Glob", "Grep", "Write")
+META_TOOLS = ("Read", "Edit", "Write", "Glob", "Grep")
+# The Meta role text. It ships with the tool, so it comes from this checkout, not the run's worktree.
+META_AGENT = Path(__file__).resolve().parents[2] / "harness" / "agents" / "skill-tuner.md"
 ALWAYS_ON = ("communication-tone", "prose-and-wording")
 TRIGGER_TIMEOUT = 300
 BEHAVIOUR_TIMEOUT = 900
 GRADER_TIMEOUT = 600
+META_TIMEOUT = 1800
 EXCERPT_CHARS = 3000
 FAILURE_CLASSES = ("rule-missing", "rule-not-applied", "rule-overreach", "form-violation", "runner-failure")
 # Expectations a script decides instead of the grader. The prose gate decides em dashes.
@@ -230,3 +235,32 @@ def excerpt(work: Path, chars: int = EXCERPT_CHARS) -> str:
         return ""
     text = path.read_text(encoding="utf-8", errors="replace")
     return text if len(text) <= chars else "[...]\n" + text[-chars:]
+
+
+def meta_command(prompt: str, model: str) -> list[str]:
+    """The headless Meta worker: file tools only, no settings, no MCP server, no prompt to answer.
+
+    Flags as documented in packs/skill-distill/skills/skill-distill/adapters/claude.sh: an empty
+    setting source list loads no user, project or local settings, --strict-mcp-config without
+    --mcp-config starts no MCP server, and dontAsk denies every call outside --allowedTools.
+    """
+    return [CLAUDE, "-p", prompt, "--output-format", "stream-json", "--verbose", "--model", model,
+            "--setting-sources", "", "--strict-mcp-config", "--permission-mode", "dontAsk",
+            "--tools", *META_TOOLS, "--allowedTools", *META_TOOLS]
+
+
+def meta_prompt(scratch: Path) -> str:
+    parsed = front_matter(META_AGENT.read_text(encoding="utf-8"))
+    role = parsed[1].strip() if parsed else ""
+    return role + "\n\n" + (scratch / "brief" / "brief.md").read_text(encoding="utf-8")
+
+
+def run_meta(procs: ProcessTable, scratch: Path, model: str, work: Path) -> str:
+    """Start the Meta worker in the scratch folder and return its statement of intent."""
+    work.mkdir(parents=True, exist_ok=True)
+    status = procs.run(meta_command(meta_prompt(scratch), model), scratch, work / "transcript.jsonl",
+                       work / "stderr.txt", META_TIMEOUT, f"meta {scratch.name}")
+    reply = final_reply(read_events(work / "transcript.jsonl"))
+    if status != 0 or reply is None:
+        raise RunnerError(f"meta exit {status}, final reply {'missing' if reply is None else 'present'}")
+    return reply

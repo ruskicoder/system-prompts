@@ -1,10 +1,10 @@
 ---
 name: skill-tuning
-description: Gated tuning of one skill against its own evals. The skill-tuner agent
-  proposes edits from a brief of tuning-set results, and tools/skill_tune scores each
-  edit by trigger and behaviour runs. An edit reaches master only after it beats the
-  current skill on a held-out set and the user approves the pull request. Use when
-  the user asks to tune, improve or measure a skill against its evals.
+description: Gated tuning of one skill against its own evals. A headless skill-tuner
+  worker proposes edits from a brief of tuning-set results, and tools/skill_tune scores
+  each edit by trigger and behaviour runs. An edit reaches master only after it beats
+  the current skill on a held-out set and the user approves the pull request. Use
+  when the user asks to tune, improve or measure a skill against its evals.
 argument-hint: <skill name>
 ---
 
@@ -26,10 +26,10 @@ argument-hint: <skill name>
 ## Roles
 | Role | Who | Does |
 |------|-----|------|
-| Lead | the main session | runs `tools/skill_tune` commands, spawns the Meta worker, reports, asks for approvals |
+| Lead | the main session | runs `tools/skill_tune` commands, reports, asks for approvals |
 | Target | headless `claude -p` with the candidate skill installed | answers trigger queries and behaviour cases |
 | Grader | `skills/skill-creator/agents/grader.md` in one headless call per behaviour run | grades the expectations a script cannot decide |
-| Meta | the `skill-tuner` agent, worker tier | edits copies of the skill in a scratch folder |
+| Meta | headless `claude -p` with the `skill-tuner` role text, worker tier, started by `brief` | edits copies of the skill in a scratch folder |
 
 The tool records the target model `sonnet`, the tuning grader `sonnet` and the gate grader `opus` in the
 run file. Champion and nominee share one grader tier inside a gate.
@@ -47,6 +47,19 @@ run file. Champion and nominee share one grader tier inside a gate.
 - Eval items are written by a human, or by the lead with the leader's review, in a pull request that
   touches only `evals/`. The tool writes no eval items.
 - Run commands from `prompt-orchestrator/` with `python3 -B -m tools.skill_tune`.
+
+## Meta worker containment
+The lead never spawns `skill-tuner` as a subagent inside the repository. `brief` starts it as a
+headless `claude -p` process: the role text of `harness/agents/skill-tuner.md` and the brief are the
+prompt, the scratch folder is the working directory, and the command line carries
+`--tools Read Edit Write Glob Grep` with the same `--allowedTools`, `--setting-sources ""`,
+`--strict-mcp-config` and `--permission-mode dontAsk`. No Bash and no network tool. The tool applies
+the memory floor before the start and records the process in `procs.json`, so `halt` stops it. One
+`brief` starts one process, which counts as one slot against `--max-parallel` of the commands running
+beside it.
+
+The smoke run must show that the worker cannot read files outside the scratch folder. A tool
+allowlist field in the agent renderer is a separate, later change.
 
 ## Flow
 
@@ -70,9 +83,9 @@ with `split-changed` when the evals or the exposure list changed since the estim
 ### Step 3: Rounds
 For each candidate of the round:
 
-1. `brief --run <id> --mode <mode>` prints the scratch folder.
-2. Spawn `skill-tuner` with the scratch path as its only context, and wait for the statement of intent.
-3. `ingest --run <id> --scratch <path> --intent "<statement>" --max-parallel <N>` reads `edit/`,
+1. `brief --run <id> --mode <mode>` writes the scratch folder, runs the Meta worker there and prints
+   the scratch path and the worker's statement of intent.
+2. `ingest --run <id> --scratch <path> --max-parallel <N>` reads `edit/`,
    rejects changes outside the editable files, runs the pre-checks (path check, `validate_skills.py`,
    the prose gate, the size budget) and evaluates the candidate on the tuning set.
 

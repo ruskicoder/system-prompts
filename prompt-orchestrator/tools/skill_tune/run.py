@@ -23,12 +23,12 @@ from .cards import CLASSES, apply_overrides, build_card
 from .evalset import Item, load_items, query_id
 from .ledger import Ledger
 from .procs import ProcessTable, RunnerError, halt as halt_procs, run_parallel
-from .runners import ALWAYS_ON, excerpt, run_behaviour, run_trigger
+from .runners import ALWAYS_ON, excerpt, run_behaviour, run_meta, run_trigger
 from .scoring import ATTEMPTS, RUNS, is_met, missing_slots, score, unit_holds
 
 STATE_DIR = "ignore/skill-tune"
 KIND = "skill"
-MODELS = {"target": "sonnet", "grader_tune": "sonnet", "grader_gate": "opus", "meta_tier": "worker"}
+MODELS = {"target": "sonnet", "grader_tune": "sonnet", "grader_gate": "opus", "meta_tier": "worker", "meta": "sonnet"}
 MODES = ("surplus", "normal", "conserve", "critical")
 PROCESS_MARGIN = 0.10
 MAX_NEIGHBOURS = 2
@@ -382,7 +382,8 @@ def require_state(run: Run, *states: str) -> dict:
     return data
 
 
-def brief(root: Path, run_id: str, mode: str) -> Path:
+def brief(root: Path, run_id: str, mode: str) -> dict:
+    """Prepare the scratch folder, then run the Meta worker there and record its statement of intent."""
     run = Run.find(root, run_id)
     data = require_state(run, "running")
     if mode == "critical":
@@ -416,20 +417,34 @@ def brief(root: Path, run_id: str, mode: str) -> Path:
 
     def change(d: dict) -> None:
         d["rounds"] = rounds
-        d["briefs"].append({"id": brief_id, "round": current["number"], "parent": parent, "ingested": None})
+        d["briefs"].append({"id": brief_id, "round": current["number"], "parent": parent, "ingested": None,
+                            "intent": None})
     run.mutate(change)
-    return scratch
+    try:
+        reply = run_meta(run.procs, scratch, run.data["models"]["meta"], run.dir / "meta" / brief_id)
+    except RunnerError as exc:
+        # The brief is withdrawn so the next brief call opens it again; the ledger keeps the spawn.
+        run.ledger.append({"type": "meta", "brief": brief_id, "status": "runner-error", "detail": str(exc)[:300]})
+        run.mutate(lambda d: d.update(briefs=[b for b in d["briefs"] if b["id"] != brief_id]))
+        shutil.rmtree(scratch, ignore_errors=True)
+        raise Refusal("meta-failed", f"{exc}; run brief again") from None
+    run.ledger.append({"type": "meta", "brief": brief_id, "status": "ok"})
+    intent = reply.strip()[:INTENT_CHARS]
+    run.mutate(lambda d: next(b for b in d["briefs"] if b["id"] == brief_id).update(intent=intent))
+    return {"scratch": str(scratch), "intent": intent}
 
 
 # ------------------------------------------------------------------ ingest
 
-def ingest(root: Path, run_id: str, scratch: Path, intent: str, max_parallel: int) -> dict:
+def ingest(root: Path, run_id: str, scratch: Path, max_parallel: int) -> dict:
     run = Run.find(root, run_id)
     data = require_state(run, "running")
     scratch = scratch.resolve()
     entry = next((b for b in data["briefs"] if (run.dir / "scratch" / b["id"]).resolve() == scratch), None)
     if entry is None or entry["ingested"]:
         raise Refusal("unknown-brief", f"{scratch} is not an open brief of run {run_id}")
+    if entry.get("intent") is None:
+        raise Refusal("meta-running", f"the Meta worker of {entry['id']} has not returned")
     files, ignored, protected = briefs.collect(scratch / "edit", KIND, run.skill)
     produced = {**files, **protected}  # a write aimed at a protected path makes a distinct, discarded candidate
     cid = cand.candidate_id(produced)
@@ -454,7 +469,7 @@ def ingest(root: Path, run_id: str, scratch: Path, intent: str, max_parallel: in
               "status": "discarded" if problems else "evaluating", "problems": problems,
               "changed": changed, "body_bytes": cand.body_bytes(KIND, run.skill, files),
               "description_chars": cand.description_chars(KIND, run.skill, files),
-              "intent": "claim: " + intent[:INTENT_CHARS], "brief": entry["id"]}
+              "intent": "claim: " + entry["intent"], "brief": entry["id"]}
     briefs.write_files(run.dir / "candidates" / cid / "files", files)
 
     def add(d: dict) -> None:
@@ -570,7 +585,7 @@ def status(root: Path, run_id: str) -> dict:
     if data["state"] == "running":
         reason = stop_reason(run) if data["champion"] in holds else None
         step = "continue" if any(c["status"] == "evaluating" for c in data["candidates"]) else (
-            f"gate ({reason})" if reason else "brief, then spawn skill-tuner, then ingest")
+            f"gate ({reason})" if reason else "brief, then ingest")
     else:
         step = {"planned": "continue", "paused": "continue, or gate to end tuning",
                 "nominated": "continue", "gated": "bundle", "closed": "none"}[data["state"]]
@@ -582,7 +597,7 @@ def status(root: Path, run_id: str) -> dict:
                        for c in data["candidates"]],
         "used": {"target_processes": len(slots),
                  "grader_calls": sum(1 for e in slots if e.get("graded")),
-                 "meta_spawns": len(data["briefs"]),
+                 "meta_spawns": sum(1 for e in entries if e.get("type") == "meta"),
                  "rounds": sum(1 for r in data["rounds"] if r.get("closed"))},
         "budget": data["budget"],
         "next": step,
