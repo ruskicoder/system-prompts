@@ -1,0 +1,2 @@
+description = "Gated tuning of one skill against its own evals. A headless skill-tuner worker proposes edits from a brief of tuning-set results, and tools/skill_tune scores each edit by trigger and behaviour runs..."
+prompt = "This is the 'skill-tuning' workflow from the prompt-orchestrator framework. Read and follow the instructions in '.agents/skills/skill-tuning/SKILL.md' (canonical source: 'workflows/skill-tuning.md') exactly, then apply them to: {{args}}"

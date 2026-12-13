@@ -1,0 +1,26 @@
+[
+  {
+    "query": "please check kw-alpha",
+    "should_trigger": true
+  },
+  {
+    "query": "please check kw-q2",
+    "should_trigger": true
+  },
+  {
+    "query": "please check kw-q3",
+    "should_trigger": true
+  },
+  {
+    "query": "unrelated request kw-n1",
+    "should_trigger": false
+  },
+  {
+    "query": "unrelated request kw-n2",
+    "should_trigger": false
+  },
+  {
+    "query": "unrelated request kw-n3",
+    "should_trigger": false
+  }
+]

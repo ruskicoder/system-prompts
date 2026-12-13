@@ -99,6 +99,7 @@ Delegate when it saves tokens or improves quality; work yourself otherwise.
 | `security-auditor` | worker | dependency or secret scans are needed |
 | `convention-auditor` | worker | a diff must be checked against judgment-level conventions |
 | `claim-verifier` | worker | another agent claims tests pass or a fix works |
+| `skill-tuner` | worker | never spawned: `tools/skill_tune brief` starts it headless in the scratch folder |
 | `commit-pr-writer` | light | commit, PR or release text is needed |
 | `handoff-writer` | light | a stash note or session handoff is needed |
 | `session-logger` | light | the docs-scaffold journal needs an entry |

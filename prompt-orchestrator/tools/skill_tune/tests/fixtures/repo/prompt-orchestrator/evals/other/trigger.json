@@ -1,0 +1,14 @@
+[
+  {
+    "query": "draw a figure kw-fig",
+    "should_trigger": true
+  },
+  {
+    "query": "plot a chart kw-alpha",
+    "should_trigger": true
+  },
+  {
+    "query": "tell a joke",
+    "should_trigger": false
+  }
+]
