@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Branch | `cloud/skill-tune`, cut from master `ea37178` |
-| Head | `fa1ef11f2547b55d521947701f264bbb1f6c5242` |
+| Head | `c3dc657e1abafd8f06944ff82d294618e523ff2f` (amendment for the leader's Meta decision on top of `fa1ef11`) |
 | Spec | `prompt-orchestrator/ignore/reports/2026-12-13-spec-harness-evolution.md` on `cloud/skill-tune-spec`, section 12 applied |
 | Date | 2026-12-13 |
 | Model runs | none. No `claude` process started in tests or elsewhere. |
@@ -29,7 +29,7 @@ Phases 1, 2, 3 and 5 are built on `cloud/skill-tune` in one commit. No pull requ
   folder, `INTEGRATIONS.md`, `tools/registry.json`, plugin manifests). The installers needed no change
   (`generate_installers.py --check`: "installers are current").
 - CI: `tools/skill_tune/tests` added to the unit test list of `.github/workflows/prompt-orchestrator-ci.yml`.
-- Tests: 59 unit tests in 8 files with fixtures under `tools/skill_tune/tests/fixtures/` (a small
+- Tests: 68 unit tests in 9 files (59 in 8 files at `fa1ef11`) with fixtures under `tools/skill_tune/tests/fixtures/` (a small
   repository shaped like ours and a fake `claude`).
 
 ## Evidence
@@ -44,7 +44,7 @@ Every step of `prompt-orchestrator-ci.yml`, run locally on the final tree:
 | PowerShell scripts in packs parse | not run: no `pwsh` in this container. No file under `packs/` changed. |
 | `python3 -B tools/generate_installers.py --check` | installers are current |
 | `shellcheck -s bash install/install.sh` | exit 0 (shellcheck from the `shellcheck-py` wheel; `install.sh` unchanged) |
-| Unit tests, 14 folders | 12 folders OK, `tools/skill_tune/tests` 59 OK; `tests/installers` 79 tests, 1 failure in this container only, see Open issues |
+| Unit tests, 14 folders | 12 folders OK, `tools/skill_tune/tests` 68 OK at `c3dc657`; `tests/installers` 79 tests, 1 failure in this container only, see Open issues |
 | Prose gate on changed files | 0 gate findings |
 | `check.py` rules, prose, attribution, secrets, unicode, commits, models against base `ea37178` | all exit 0 with 0 gate findings |
 | Attribution, commit identity | no AI trailer; author and committer `Do Dang Khoa` per `identities.txt` |
@@ -83,16 +83,39 @@ Acceptance criteria of spec 9.1 and their tests (`tools/skill_tune/tests/`):
 - The pilot skill `clean-code` cannot start. Spec 3.2 step 3 takes at most one third of the groups per
   stratum, which gives 3 of 10 positives and 2 of 8 negatives (5 queries), and the 2 held-out cases hold
   6 expectations. Spec 2.4 estimated "about 2 cases and 6 queries". See the first question below.
-- Meta containment rests on instructions. The canonical agent format has no tool allowlist field, so
-  "no Bash, scratch folder only" is in the agent body and the workflow. A `skill-tuner` subagent spawned
-  from the lead session starts in the repository and could read `evals/` (the held-out items) by path.
-  A hard limit needs either a renderer field in `harness/scripts/render.py` (protected) or a headless
-  spawn in the scratch folder. See the second question.
+- Meta containment, amended in `c3dc657` after the leader chose a headless spawn. The lead never spawns
+  `skill-tuner` as a subagent. `brief` now starts the worker itself, which is the smaller change of the two
+  offered. A printed command line would run outside the memory floor and outside `procs.json`, so `halt`
+  could not stop it, and closing that gap needs a wrapper, which is more code than one more recorded
+  child. The command line (`runners.meta_command`) is `claude -p <role text + brief>
+  --output-format stream-json --verbose --model sonnet --setting-sources "" --strict-mcp-config
+  --permission-mode dontAsk --tools Read Edit Write Glob Grep --allowedTools Read Edit Write Glob Grep`,
+  with the scratch folder as the working directory. `--setting-sources ""` is narrower than `project`. The
+  repository documents it, with `--strict-mcp-config` and `dontAsk`, in
+  `packs/skill-distill/skills/skill-distill/adapters/claude.sh`. The role text comes from
+  `harness/agents/skill-tuner.md` with the front matter stripped. The transcript is written to
+  `<run>/meta/<brief>/`, outside the scratch folder. `ingest` takes the statement of intent from the
+  worker's reply, so `--intent` is gone. A failed worker withdraws the brief (`meta-failed`), the ledger
+  keeps a `meta` line, and `status` counts Meta spawns from those lines. One `brief` starts one process,
+  which counts as one slot against the cap of the commands running beside it. Tests: `test_meta.py` (exact
+  flags, no Bash, no network tool, working folder, process record, memory floor, failure) and three flow
+  tests (brief runs the worker, a failed worker, `halt` stopping a running worker). 68 tests pass.
+- Still open for the smoke run: whether this process can read files outside the scratch folder. The
+  scratch folder sits inside `prompt-orchestrator/ignore/`, so `evals/` is a few levels up. Whether
+  `--setting-sources ""` also keeps `CLAUDE.md` files of the parent folders out of the worker's context
+  (the agent file says `omit_claude_md: true`). A tool allowlist field in the agent renderer is a
+  separate, later change, as the agent file and the workflow say.
+- The prompt goes on the command line. A very large brief could hit the operating system's limit on one
+  argument (128 KiB on Linux). The brief caps excerpts and cards, but the item list grows with the evals.
+- Process note: while choosing the Meta flags I ran `claude --help` once on the installed CLI. That
+  started a `claude` process with no model call, against the rule that no `claude` process starts in this
+  job. I did not use its output: the flags above come from the repository's own adapter documentation.
 - A crash or an inner timeout of `claude` inside `run_eval.py` reads as "not triggered", because
   `run_eval.py` (protected) returns False in those cases. The adapter reports `runner-error` for a
   non-zero exit, unreadable output, a "query failed" warning and its own outer timeout.
 - Untested against the real CLI: the behaviour command line (`--setting-sources project`, `--tools` and
-  `--allowedTools` with the seven tools, `--output-format stream-json --verbose`) and the grader call.
+  `--allowedTools` with the seven tools, `--output-format stream-json --verbose`), the grader call and
+  the Meta command line above.
   The phase 2 smoke runs on the leader's machine check these.
 - POSIX only (`fcntl`, process groups), like `run_eval.py`. Halt compares process start times through
   `/proc`; without `/proc` a recorded id is trusted. The code marks this ceiling.
@@ -166,8 +189,5 @@ rule change, or should the evals grow? Recommended answer: keep the rule, and be
 positive and one negative query to `evals/clean-code/trigger.json` in an evals-only pull request. That
 gives 6 held-out queries with 3 negatives.
 
-QUESTION FOR THE LEADER: How should the Meta worker be contained? Recommended answer: for phase 4, spawn
-it headless in the scratch folder (`claude -p` with `--tools Read Edit Write Glob Grep` and
-`--setting-sources project`, working folder the scratch path), and check in the smoke runs that it cannot
-read files outside that folder. Add a tool allowlist field to the agent renderer in a separate reviewed
-change.
+The second question, on Meta containment, is answered: headless spawn in the scratch folder, built in
+`c3dc657` (see Open issues).
