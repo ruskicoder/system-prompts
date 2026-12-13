@@ -17,7 +17,7 @@ The implementer of this spec works as the clean room. The implementer must not r
 - the related `rsi-gear/agent-hitch` repository;
 - the vet report `prompt-orchestrator/ignore/reports/2026-12-12-vet-gear.md`, because it quotes source lines and file paths.
 
-The implementer works from this spec and from our repository alone. Section 12 lists the repository files this spec relies on.
+The implementer works from this spec and from our repository alone. Section 10 lists the repository files this spec relies on.
 
 ## 1. Goal and non-goals
 
