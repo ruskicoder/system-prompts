@@ -413,6 +413,13 @@
     "argument_hint": null
   },
   {
+    "id": "skill-tuning",
+    "kind": "workflow",
+    "source": "workflows/skill-tuning.md",
+    "description": "Gated tuning of one skill against its own evals. The skill-tuner agent proposes edits from a brief of tuning-set results, and tools/skill_tune scores each edit by trigger and behaviour runs. An edit reaches master only after it beats the current skill on a held-out set and the user approves the pull request. Use when the user asks to tune, improve or measure a skill against its evals.",
+    "argument_hint": "<skill name>"
+  },
+  {
     "id": "spec-driven",
     "kind": "workflow",
     "source": "workflows/spec-driven.md",

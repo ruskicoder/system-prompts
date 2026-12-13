@@ -23,7 +23,7 @@ Each run starts `claude -p` processes; on machines with a memory limit for local
 Use `--isolated` for any measurement you report. The stock mode writes a temporary command into the
 project's `.claude/commands/`, runs `claude -p` with the user's settings and stops at the first tool
 call that is not `Skill` or `Read`. With always-on user skills (for example communication-tone and
-prose-and-wording) answering first, it reports 0 triggers even when the real skill is installed. On
+prose-and-wording) answering first, it reports 0 triggers even with the skill under test installed. On
 2026-11-05 it scored `ui-ux-philosophy` 0 of 10 positives; the isolated mode scored 10 of 10 positives
 and 0 of 8 negatives.
 
@@ -124,3 +124,33 @@ skills off and must not be passed). Graded by hand per expectation, em dashes by
 The two misses are single-run slips: one demo map gave undated recordings as fallbacks for F2, F4
 and F5, and one AI-use answer offered to walk through "the backend code I wrote", which the
 statement does not support.
+
+## Skill tuning
+
+`tools/skill_tune/` tunes one skill against the evals in this folder, under the workflow
+`workflows/skill-tuning.md`. The tool reads `evals.json`, `trigger.json` and an optional
+`groups.json` and writes nothing in this folder.
+
+- Split. Behaviour cases that share a fixture path form one group. A human-written
+  `<skill>/groups.json` maps a group name to a list of numeric case ids and query strings, for
+  paraphrases that must stay together. Per stratum (behaviour cases, positive queries, negative
+  queries), the held-out side takes the first third of the groups by a salted hash. Items already
+  shown to the Meta worker stay on the tuning side.
+- Minimum held-out size: 2 behaviour cases with 10 expectations, or 6 trigger queries with 2
+  negatives. Below that, `estimate` stops with `holdout-too-small`; add items here in a pull request
+  that touches only `evals/`.
+- Runs. Trigger slots go through `run_eval.py --isolated` with one run per call. Behaviour slots run
+  `claude -p` in a throwaway project with the candidate skill, `communication-tone`,
+  `prose-and-wording` and the case's fixtures at their repository paths. The tools Skill, Read, Glob,
+  Grep, Bash, Write and Edit are allowed. A grader call per run grades the expectations, and the
+  prose gate decides the "Contains no em dash" expectations. Every item runs 3 times, and a unit
+  counts as met in 2 of 3 runs, as in the gap rule above.
+- A held-out version is the pair of salt and held-out item ids, and one version allows 3 gates. After that, new held-out items
+  written by a human, or by the lead with the leader's review, open a new version.
+- Unit tests, with a fake `claude` on PATH and no model call:
+  `python3 -B -m unittest discover -s tools/skill_tune/tests -t tools/skill_tune/tests`.
+
+On 2026-12-13, `estimate --skill clean-code` stops with `holdout-too-small`: its 10 positive and 8
+negative queries give 3 and 2 held-out queries, and its 2 held-out cases hold fewer than 10
+expectations. One more positive and one more negative query would give 6 held-out queries with 3
+negatives.
