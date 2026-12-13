@@ -44,7 +44,7 @@ Every step of `prompt-orchestrator-ci.yml`, run locally on the final tree:
 | PowerShell scripts in packs parse | not run: no `pwsh` in this container. No file under `packs/` changed. |
 | `python3 -B tools/generate_installers.py --check` | installers are current |
 | `shellcheck -s bash install/install.sh` | exit 0 (shellcheck from the `shellcheck-py` wheel; `install.sh` unchanged) |
-| Unit tests, 14 folders | 13 folders OK, `tools/skill_tune/tests` 59 OK; `tests/installers` 79 tests, 1 failure in this container only, see Open issues |
+| Unit tests, 14 folders | 12 folders OK, `tools/skill_tune/tests` 59 OK; `tests/installers` 79 tests, 1 failure in this container only, see Open issues |
 | Prose gate on changed files | 0 gate findings |
 | `check.py` rules, prose, attribution, secrets, unicode, commits, models against base `ea37178` | all exit 0 with 0 gate findings |
 | Attribution, commit identity | no AI trailer; author and committer `Do Dang Khoa` per `identities.txt` |
