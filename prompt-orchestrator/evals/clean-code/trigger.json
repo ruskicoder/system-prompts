@@ -16,5 +16,7 @@
   {"query": "Create a landing page with a hero section", "should_trigger": false},
   {"query": "Run the test suite and tell me what fails", "should_trigger": false},
   {"query": "Summarize yesterday's standup notes", "should_trigger": false},
-  {"query": "Audit our dependencies for known CVEs", "should_trigger": false}
+  {"query": "Audit our dependencies for known CVEs", "should_trigger": false},
+  {"query": "This method validates the form, writes to the database and sends an email. Should it be split?", "should_trigger": true},
+  {"query": "Check the colour contrast and keyboard focus order of this settings page", "should_trigger": false}
 ]
