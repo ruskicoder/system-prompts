@@ -21,6 +21,11 @@ CLAUDE = "claude"
 TARGET_TOOLS = ("Skill", "Read", "Glob", "Grep", "Bash", "Write", "Edit")
 GRADER_TOOLS = ("Read", "Glob", "Grep", "Write")
 META_TOOLS = ("Read", "Edit", "Write", "Glob", "Grep")
+# Path-scoped allow rules, relative to the scratch folder the worker starts in. A bare tool name would let
+# the worker read any file the user can, evals included. The 2026-12-13 smoke run showed that (see the workflow).
+META_ALLOWED = ("Read(./**)", "Glob(./**)", "Grep(./**)", "Edit(./edit/**)", "Write(./edit/**)")
+PREFLIGHT_PROMPT = "Reply with the single word ok."
+PREFLIGHT_TIMEOUT = 120
 # The Meta role text. It ships with the tool, so it comes from this checkout, not the run's worktree.
 META_AGENT = Path(__file__).resolve().parents[2] / "harness" / "agents" / "skill-tuner.md"
 ALWAYS_ON = ("communication-tone", "prose-and-wording")
@@ -237,16 +242,38 @@ def excerpt(work: Path, chars: int = EXCERPT_CHARS) -> str:
     return text if len(text) <= chars else "[...]\n" + text[-chars:]
 
 
+def preflight(procs: ProcessTable, model: str, work: Path) -> None:
+    """One tiny call before any slot. A signed-out or expired login makes `claude` fail at once, and
+    run_eval.py reads that as "not triggered", which would score an outage as a skill failure."""
+    work.mkdir(parents=True, exist_ok=True)
+    cwd = Path(tempfile.mkdtemp(prefix="skilltune-preflight-"))
+    try:
+        status = procs.run([CLAUDE, "-p", PREFLIGHT_PROMPT, "--output-format", "json", "--model", model,
+                            "--setting-sources", "", "--tools", ""], cwd, work / "stdout.json",
+                           work / "stderr.txt", PREFLIGHT_TIMEOUT, "preflight")
+    finally:
+        shutil.rmtree(cwd, ignore_errors=True)
+    try:
+        result = json.loads((work / "stdout.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        result = {}
+    if status != 0 or result.get("is_error") or "result" not in result:
+        detail = str(result.get("result", "")).strip()[:200] or f"exit {status}, no readable reply"
+        raise RunnerError(f"claude is not usable: {detail}")
+
+
 def meta_command(prompt: str, model: str) -> list[str]:
     """The headless Meta worker: file tools only, no settings, no MCP server, no prompt to answer.
 
     Flags as documented in packs/skill-distill/skills/skill-distill/adapters/claude.sh: an empty
     setting source list loads no user, project or local settings, --strict-mcp-config without
-    --mcp-config starts no MCP server, and dontAsk denies every call outside --allowedTools.
+    --mcp-config starts no MCP server, and dontAsk denies every call outside --allowedTools. The allow
+    rules are scoped to the scratch folder: reads, searches and listings inside it, edits and writes only
+    under edit/.
     """
     return [CLAUDE, "-p", prompt, "--output-format", "stream-json", "--verbose", "--model", model,
             "--setting-sources", "", "--strict-mcp-config", "--permission-mode", "dontAsk",
-            "--tools", *META_TOOLS, "--allowedTools", *META_TOOLS]
+            "--tools", *META_TOOLS, "--allowedTools", *META_ALLOWED]
 
 
 def meta_prompt(scratch: Path) -> str:

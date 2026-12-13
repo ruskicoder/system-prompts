@@ -23,7 +23,7 @@ from .cards import CLASSES, apply_overrides, build_card
 from .evalset import Item, load_items, query_id
 from .ledger import Ledger
 from .procs import ProcessTable, RunnerError, halt as halt_procs, run_parallel
-from .runners import ALWAYS_ON, excerpt, run_behaviour, run_meta, run_trigger
+from .runners import ALWAYS_ON, excerpt, preflight, run_behaviour, run_meta, run_trigger
 from .scoring import ATTEMPTS, RUNS, is_met, missing_slots, score, unit_holds
 
 STATE_DIR = "ignore/skill-tune"
@@ -227,6 +227,11 @@ def evaluate(run: Run, cid: str, set_name: str, items: list[Item], max_parallel:
     skill_dir = run.dir / "candidates" / cid / "skill"
     always_on = run.dir / "always-on"
     todo = missing_slots(run.ledger.read(), cid, set_name, list(by_id))
+    if todo:
+        try:
+            preflight(run.procs, data["models"]["target"], run.dir / "preflight")
+        except RunnerError as exc:
+            raise Refusal("auth-failed", str(exc)) from None
 
     def work(slot: tuple[str, int, int]) -> None:
         item_id, run_no, attempt = slot

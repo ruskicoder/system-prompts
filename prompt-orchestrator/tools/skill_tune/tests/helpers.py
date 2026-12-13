@@ -67,7 +67,7 @@ class FakeClaude(unittest.TestCase):
         shutil.copy2(FIXTURES / "fake_claude.py", fake)
         fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
         self.log = self.tmp / "fake-claude.log"
-        old = {k: os.environ.get(k) for k in ("PATH", "FAKE_CLAUDE_LOG", "FAKE_CLAUDE_SLEEP", "FAKE_CLAUDE_FAIL")}
+        old = {k: os.environ.get(k) for k in ("PATH", "FAKE_CLAUDE_LOG", "FAKE_CLAUDE_SLEEP", "FAKE_CLAUDE_FAIL", "FAKE_CLAUDE_AUTH_FAIL")}
 
         def restore() -> None:
             for key, value in old.items():
@@ -80,6 +80,7 @@ class FakeClaude(unittest.TestCase):
         os.environ["FAKE_CLAUDE_LOG"] = str(self.log)
         os.environ.pop("FAKE_CLAUDE_SLEEP", None)
         os.environ.pop("FAKE_CLAUDE_FAIL", None)
+        os.environ.pop("FAKE_CLAUDE_AUTH_FAIL", None)
         if shutil.which("claude") != str(fake):
             self.fail(f"claude resolves to {shutil.which('claude')}, not the fake")
         from tools.skill_tune import procs
@@ -87,8 +88,10 @@ class FakeClaude(unittest.TestCase):
         procs.MIN_AVAILABLE_MB = 0
         self.addCleanup(setattr, procs, "MIN_AVAILABLE_MB", floor)
 
-    def fake_calls(self, event: str = "start") -> list[dict]:
+    def fake_calls(self, event: str = "start", preflight: bool = False) -> list[dict]:
+        """Fake invocations with the given event. The preflight call has no tools and is left out unless asked."""
         import json
         if not self.log.exists():
             return []
-        return [json.loads(line) for line in self.log.read_text().splitlines() if f'"event": "{event}"' in line]
+        calls = [json.loads(line) for line in self.log.read_text().splitlines() if f'"event": "{event}"' in line]
+        return [c for c in calls if (c["tools"] == [""]) == preflight]
