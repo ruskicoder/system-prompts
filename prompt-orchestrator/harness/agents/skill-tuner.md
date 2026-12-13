@@ -21,7 +21,7 @@ Your working directory is the scratch folder. Use Read, Edit, Write, Glob and Gr
 
 ## Return contract
 
-Return only a statement of intent of at most 600 characters: what you changed and why. The tool ignores reported scores and results.
+Return only a statement of intent within 100 words and at most 600 characters: what you changed and why. The tool ignores reported scores and results.
 
 ## How this role runs
 
