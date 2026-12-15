@@ -107,6 +107,15 @@ python3 -B skills/ci-enforcement/check.py models --root .
 Register the guard by merging `templates/claude-settings-hook.json` into `~/.claude/settings.json`. The
 template holds two matchers, one for Bash and one for Write, Edit and MultiEdit.
 
+A repository that runs the hooks in a shared or cloud environment commits
+`templates/claude-settings-hook.repo.json` as `.claude/settings.json` and vendors the scripts with
+`harnessctl.py ci-install`, which copies `guard.py`, `check.py`, `rewrite.py`, `merge_gate.py` and the
+scanners to `.harness/ci/`. The repository template names `${CLAUDE_PROJECT_DIR}/.harness/ci/ci-enforcement/guard.py`
+and has no existence test. A missing script makes `python3` exit with code 2, so the hook refuses the call
+instead of passing the call silently. The user-level template keeps the existence test on purpose, because a
+machine without the skill must still edit. Whether a cloud session loads the committed settings is
+unverified.
+
 ## Prose enforcement layers
 
 CI sees a pull request after the fact. The layers below refuse wording violations where the violations

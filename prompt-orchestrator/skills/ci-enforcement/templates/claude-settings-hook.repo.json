@@ -1,0 +1,41 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B \"${CLAUDE_PROJECT_DIR}/.harness/ci/ci-enforcement/guard.py\"",
+            "timeout": 10,
+            "statusMessage": "prose-gate: checking commands"
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B \"${CLAUDE_PROJECT_DIR}/.harness/ci/ci-enforcement/guard.py\"",
+            "timeout": 10,
+            "statusMessage": "prose-gate: checking wording"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B \"${CLAUDE_PROJECT_DIR}/.harness/ci/ci-enforcement/guard.py\"",
+            "timeout": 10,
+            "statusMessage": "prose-gate: checking files a command wrote"
+          }
+        ]
+      }
+    ]
+  }
+}
