@@ -268,6 +268,13 @@ class PreservationTests(unittest.TestCase):
         self.assertFalse(rewrite.preserved("Open https://a.example/x now.", "Open the site now.")[0])
         self.assertFalse(rewrite.preserved("```\nx\n```\nText here.", "Text here.")[0])
 
+    def test_repeated_noun_adds_no_drift(self):
+        import rewrite
+
+        original = "The hook failed and the hook should rewrite text. It showed the sentence."
+        fixed = "The hook failed and the hook should rewrite text. The hook showed the sentence."
+        self.assertTrue(rewrite.preserved(original, fixed)[0])
+
 
 class MergeGateTests(unittest.TestCase):
     DIFF = (f"diff --git a/docs/a.md b/docs/a.md\n--- a/docs/a.md\n+++ b/docs/a.md\n@@ -1,2 +1,3 @@\n"
