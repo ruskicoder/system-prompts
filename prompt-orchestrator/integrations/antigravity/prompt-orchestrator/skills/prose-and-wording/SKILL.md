@@ -171,19 +171,25 @@ text. Tables, captions, code, identifiers, quoted text and fixed sentences requi
 or guideline are exempt.
 Rule of repair: change sentence shape only. Keep every fact, item, condition, quantity and scope word.
 
-### A1. No colon before an inline list
-A colon that introduces a list inside a sentence is an AI pattern. Put the items first as a condition, then give
-the main clause.
+### A1. The colon only starts a list
+Use the colon at the end of a line to start a bullet list on the next lines. Do not use the colon inside a sentence
+or before text on the same line. Write the sentence with linking words such as "and", "or", "besides" and
+"otherwise". The label line states the label and the content as one sentence.
 
+```
 Before: Response data is generated once, when the session ends, for every result: success, error, user cancel and timeout.
 After:  For success, error, user cancel and timeout, the response data is generated once when the session ends.
 
-Applies also to label lines ("Base class of the workers: lifecycle, callback and thread posting.").
+Before: Base class of the workers: lifecycle, callback and thread posting.
 After:  Base class of the workers (lifecycle, callback and thread posting).
+
+Before: Note: the worker restarts.
+After:  The worker restarts.
+```
 
 ### A2. No sweeping quantifiers
 Do not write "every", "any", "all", "each", "always", "never" as filler. Name the items instead.
-Keep the quantifier only when the source states a universal rule, and keep the quantifier exactly in that case. Mark that line with `prose-allow` so the edit guard accepts the line.
+A number after "every" is a frequency and passes, as in "every 10 seconds". Keep the quantifier only when the source states a universal rule, and keep the quantifier exactly in that case. Mark that line with `prose-allow` so the edit guard accepts the line.
 
 Before: The handler is called for every result.
 After:  The handler is called for success, error and timeout.
