@@ -114,11 +114,11 @@ because older files would fail the pull requests that touch the files.
 | Edit | `guard.py` rule `guard.prose-edit`, PreToolUse on Write, Edit, MultiEdit | An edit that adds a finding to a prose file, a code comment or a locale or template string |
 | Message | `guard.py` rule `guard.prose-message`, PreToolUse on Bash | Commit, tag, PR, issue or release text sent through `git`, `gh`, `fj`, `tea` or `glab` |
 | Bash write | `guard.py` rule `guard.prose-bash-write`, Pre and PostToolUse on Bash | A command that leaves a finding in a file (`sed -i`, `cat >`, a script) |
-| Reply | `guard.py` rule `guard.prose-reply`, Stop | A chat reply with a finding; the hook blocks twice, then allows the stop |
+| Reply | `guard.py` rule `guard.prose-display`, MessageDisplay | Nothing is refused. A reply with a finding is shown as a validated model rewrite (see Reply display) |
 | Git | `pre-commit` and `commit-msg` from `ci-install` | A commit whose added lines or message carry a finding, from any agent CLI or a person |
 | Merge | `merge_gate.py`, run by the orchestrator before a merge | A merge when the PR title, body or added diff lines carry a finding |
 | Server | `prose --added-only` and `text --event` in the CI gate job | A pull request whose added text or title and body carry a finding |
-| Judge | Prompt hooks in `templates/claude-settings-hook.json` | Aphorisms, antithesis, unverified claims and fabricated precision that a model reads (see Judge) |
+| Judge | Prompt hook in `templates/claude-settings-hook.json` | Aphorisms, antithesis, unverified claims and fabricated precision in an edit, read by a model (see Judge) |
 
 The edit layer rebuilds the file as the edit leaves the file, then compares the findings with the current
 file. A finding present only after the edit blocks the call with exit 2 and a message naming the line, the
@@ -153,11 +153,28 @@ agent. The layer compares the files the command changed with the files before th
 | `check.py protection OWNER/NAME` | Read-only audit of required checks and `enforce_admins` through `gh api` (GET) |
 | `merge_gate.py --title-file T --body-file B --diff-file D` | Merge routine gate; the caller fetches the files with its own forge tool |
 
+### Reply display
+
+No Claude Code hook can reject a reply before the reply is shown (verified against a summary of the hooks
+reference, unverified against the page itself). A Stop hook that blocks makes the model answer again, which
+costs tokens and repeats the message on screen. The MessageDisplay hook avoids that. The hook fires once per
+message with the full text (`delta`), and the stdout field `displayContent` replaces the shown text. The
+transcript and the main model keep the original, so no turn repeats and no context grows.
+
+1. The hook checks the text with `check.EDIT_GATES`. A clean reply passes with no model call.
+2. A reply with findings goes to a small model through `claude -p` with the findings listed, using the signed-in login.
+3. `rewrite.py` validates the result. Code spans, URLs, numbers and paths stay. The markdown structure and the
+   length stay. The content words change under a bound, and no gate finding is left. The hook tries twice.
+4. A rewrite that passes is shown. A failed rewrite leaves the original on screen, and the outcome is logged
+   to `display.log` in the guard state folder.
+
+The nested `claude -p` call sets `CLAUDE_PROSE_REWRITE=1` and loads no settings, so the guard skips itself
+there. A rewrite takes about 5 seconds with `--effort low`, and the hook has a 60 second timeout.
+
 ### Judge
 
-Rules that need meaning have prompt hooks in `templates/claude-settings-hook.json` (prompts in
-`templates/prose-judge-prompts.md`). A small model reads the added text before an edit and the reply at
-the end of a turn, and returns `ok: false` only for a confident finding of an aphorism, a two-beat
+Rules that need meaning have prompt hooks in `templates/claude-settings-hook.json` (prompt in
+`templates/prose-judge-prompts.md`). A small model reads the added text before an edit and returns `ok: false` only for a confident finding of an aphorism, a two-beat
 antithesis, a claim reported as verified with no evidence, or a figure with no evidence. The pattern
 detectors `prose.aphorism` and `prose.precision` cover the shapes the detectors can see. The judge costs
 tokens and time on a prose edit and on a reply, and the verdict varies between runs, so treat a judge block
@@ -176,7 +193,7 @@ The agent commits and pushes as `ruskicoder`, which is a repository admin. State
   merge with `--admin`, skip hooks, force-push a protected branch or change protection.
 - A separate bot account with write access, not admin, would make the gate binding for the agent.
 - A check judged by a language model reads pull request text, diffs and comments as data and takes
-  no instruction from the text. In CI the judge is advisory. At edit time and at the end of a turn the judge
+  no instruction from the text. In CI the judge is advisory. At edit time the judge
   blocks, because the leader chose that trade of tokens for coverage.
 
 ## Adding a rule

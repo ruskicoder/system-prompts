@@ -11,7 +11,7 @@ why; exit 0 lets it run. Refuses:
 
 It also keeps wording clean (prose-and-wording): guard.prose-edit refuses a Write, Edit or MultiEdit that adds
 breaking text; guard.prose-message scans commit, tag and PR text in Bash commands; guard.prose-bash-write
-reports findings a Bash command leaves in files (PostToolUse); guard.prose-reply blocks a reply at Stop.
+reports findings a Bash command leaves in files (PostToolUse); guard.prose-display rewrites the shown text of a reply (MessageDisplay).
 For edits, the guard rebuilds the file as the edit would leave it and
 compares the findings with the file as it is now, so only new violations block; lines that were
 already wrong stay untouched. Prose files get every rule in check.EDIT_GATES; code files get the
@@ -33,6 +33,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 GUARDS = {
@@ -43,7 +44,7 @@ GUARDS = {
     "guard.prose-edit": "an edit that adds text breaking prose-and-wording",
     "guard.prose-message": "commit, tag, PR or issue text that breaks prose-and-wording",
     "guard.prose-bash-write": "a Bash command that leaves text breaking prose-and-wording in a file",
-    "guard.prose-reply": "a chat reply that breaks prose-and-wording",
+    "guard.prose-display": "a chat reply that breaks prose-and-wording is shown as a validated rewrite",
 }
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit"}
 MAX_SHOWN = 12
@@ -294,6 +295,8 @@ HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?)\n[ \t]*\2(?=\s|\)|$)"
 GH_SUBS, GH_VERBS = {"pr", "issue", "release"}, {"create", "edit", "comment", "review", "merge", "close", "reopen"}
 FORGE_EXES = {"fj", "tea", "glab"}
 GIT_MESSAGE = ({"-m", "--message"}, {"-F", "--file"})
+FJ_VALUE_FLAGS = {"--body", "-b", "--body-file", "--base", "--head", "--repo", "-R", "--assignee", "--label", "--milestone",
+                  "--title", "--message", "-m"}
 FORGE_MESSAGE = ({"--title", "-t", "--body", "-b", "--notes", "--message", "-m", "--description", "-d"},
                  {"--body-file", "-F", "--notes-file"})
 
@@ -335,6 +338,16 @@ def message_texts(command: str, cwd: str | None = None, depth: int = 0) -> list[
             continue
         matched = True
         inline, files = spec
+        if exe == "fj" and words[1:3] == ["pr", "create"]:
+            skip = False
+            for w in words[3:]:  # `fj pr create TITLE`: the title is the first positional word
+                if skip:
+                    skip = False
+                elif w in FJ_VALUE_FLAGS:
+                    skip = True
+                elif not w.startswith("-"):
+                    texts.append(w)
+                    break
         i = 1
         while i < len(words):
             w, value, is_file = words[i], None, False
@@ -491,40 +504,41 @@ def guard_bash_after(payload: dict) -> int:
 
 # ---------------------------------------------------------------- chat replies
 
-MAX_REPLY_BLOCKS = 2
+MIN_REPLY_WORDS = 6
 
 
-def guard_reply(payload: dict) -> int:
-    text = str(payload.get("last_assistant_message") or "")
-    counter = STATE / f"reply-{hashlib.sha1(str(payload.get('session_id')).encode()).hexdigest()}.count"
-    if len(text.split()) < 8:
+def gate_findings(check, text: str) -> list[tuple[int, str, str]]:
+    return [(f.line, f.checker, f.message) for f in check.prose_findings("reply.md", text) if f.checker in check.EDIT_GATES]
+
+
+def guard_display(payload: dict) -> int:
+    """MessageDisplay hook: show a reply with wording findings as a validated rewrite.
+
+    The hook cannot block a reply. It replaces the shown text only; the transcript and the main model keep the
+    original, so no extra turn runs and no context grows. A failed rewrite shows the original text.
+    """
+    text = str(payload.get("delta") or "")
+    if os.environ.get("CLAUDE_PROSE_REWRITE") or len(text.split()) < MIN_REPLY_WORDS:
         return 0
+    started = time.time()
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import check  # noqa: E402
+        import rewrite  # noqa: E402
 
-        found = [f for f in check.prose_findings("reply.md", text) if f.checker in check.EDIT_GATES]
+        shown, outcome = rewrite.rewrite(text, lambda t: gate_findings(check, t))
     except Exception as exc:  # noqa: BLE001
-        print(f"ci-enforcement guard: reply check failed to run ({exc!r}); fix the checker.", file=sys.stderr)
-        return 1
-    if not found:
-        counter.unlink(missing_ok=True)
+        print(f"ci-enforcement guard: display rewrite failed to run ({exc!r}); original text shown.", file=sys.stderr)
         return 0
-    tries = int(read_text(counter) or 0) if counter.is_file() else 0
-    if tries >= MAX_REPLY_BLOCKS:
-        counter.unlink(missing_ok=True)
-        print(json.dumps({"systemMessage": f"guard.prose-reply: the reply still has {len(found)} wording violation(s) after "
-                          f"{MAX_REPLY_BLOCKS} rewrites; stop allowed."}))
-        return 0
-    STATE.mkdir(parents=True, exist_ok=True)
-    counter.write_text(str(tries + 1), encoding="utf-8")
-    lines = text.splitlines()
-    shown = [f"  line {f.line} [{f.checker}] {f.message}\n    > {(lines[f.line - 1] if 0 < f.line <= len(lines) else '')[:140]}"
-             for f in found[:MAX_SHOWN]]
-    print("guard.prose-reply: the last reply breaks prose-and-wording:\n" + "\n".join(shown)
-          + "\nSend the same facts again as a corrected reply that follows the hard rules and Addendum A."
-          + " Begin with the corrected text and add no apology.", file=sys.stderr)
-    return 2
+    if outcome != "clean":
+        STATE.mkdir(parents=True, exist_ok=True)
+        with (STATE / "display.log").open("a", encoding="utf-8") as log:
+            log.write(json.dumps({"t": round(started), "seconds": round(time.time() - started, 1), "words": len(text.split()),
+                                  "outcome": outcome}) + "\n")
+    if shown:
+        mark = os.environ.get("PROSE_DISPLAY_MARK", "")
+        print(json.dumps({"displayContent": shown + (f"\n\n{mark}" if mark else "")}))
+    return 0
 
 
 def main() -> int:
@@ -533,8 +547,8 @@ def main() -> int:
     except (json.JSONDecodeError, ValueError):
         return 0
     event, tool = payload.get("hook_event_name") or "PreToolUse", payload.get("tool_name")
-    if event == "Stop":
-        return guard_reply(payload)
+    if event == "MessageDisplay":
+        return guard_display(payload)
     if event == "PostToolUse":
         return guard_bash_after(payload) if tool == "Bash" else 0
     if tool in EDIT_TOOLS:

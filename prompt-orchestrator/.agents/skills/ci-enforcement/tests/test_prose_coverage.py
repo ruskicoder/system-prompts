@@ -99,6 +99,13 @@ class MessageTests(unittest.TestCase):
         self.assertEqual(self.texts('tea pr create --title "T3" --description "D3"'), ["T3", "D3"])
         self.assertEqual(self.texts("gh pr list --search x"), [])
 
+    def test_fj_title_is_positional_and_merge_uses_flags(self):
+        self.assertEqual(self.texts('fj pr create "Add the guard" --body "Body here" --base main'),
+                         ["Add the guard", "Body here"])
+        self.assertEqual(self.texts('fj pr create --base main "Title two" --body-file /nonexistent'), ["Title two"])
+        self.assertEqual(self.texts('fj pr merge 5 --title "Merge title" --message "Merge body"'),
+                         ["Merge title", "Merge body"])
+
     def test_body_file_is_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "b.md").write_text("Body from file.\n", encoding="utf-8")
@@ -167,24 +174,65 @@ class BashGateTests(unittest.TestCase):
         self.assertTrue(guard.watches("python3 build.py"))
 
 
-class ReplyGateTests(unittest.TestCase):
-    def reply(self, text: str, state: str, session: str = "s1") -> subprocess.CompletedProcess:
-        return call({"hook_event_name": "Stop", "last_assistant_message": text, "session_id": session},
-                    {"PROSE_GUARD_STATE": state})
+class DisplayHookTests(unittest.TestCase):
+    BAD = f"The rule is loaded {EM} verify that the rule drops traffic on `port 22` and `port 443` for every host."
+    GOOD = "The rule is loaded. Verify that the rule drops traffic on `port 22` and `port 443` for the web hosts."
 
-    def test_bad_reply_blocks_twice_then_allows(self):
-        bad = f"The rule is loaded {EM} verify that the rule drops traffic on every port."
-        with tempfile.TemporaryDirectory() as state:
-            self.assertEqual(self.reply(bad, state).returncode, 2)
-            self.assertEqual(self.reply(bad, state).returncode, 2)
-            third = self.reply(bad, state)
-            self.assertEqual(third.returncode, 0, third.stderr)
-            self.assertIn("stop allowed", third.stdout)
+    def run_hook(self, text: str, rewrite: str | None, env_extra: dict | None = None):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp, "claude")
+            out = Path(tmp, "out.txt")
+            out.write_text(rewrite or "", encoding="utf-8")
+            fake.write_text(f'#!/bin/sh\ncat "{out}"\n', encoding="utf-8")
+            fake.chmod(0o755)
+            env = {"PROSE_REWRITE_CLAUDE": str(fake), "PROSE_GUARD_STATE": str(Path(tmp, "state"))}
+            env.update(env_extra or {})
+            payload = {"hook_event_name": "MessageDisplay", "delta": text, "final": True, "index": 0}
+            result = call(payload, env)
+            log = Path(tmp, "state", "display.log")
+            return result, (log.read_text(encoding="utf-8") if log.exists() else "")
 
-    def test_clean_and_short_replies_pass(self):
-        with tempfile.TemporaryDirectory() as state:
-            self.assertEqual(self.reply("On Monday, the job checks the results and posts the summary.", state).returncode, 0)
-            self.assertEqual(self.reply(f"Done {EM} ok", state).returncode, 0)
+    def test_clean_text_passes_untouched_and_calls_no_model(self):
+        result, log = self.run_hook("On Monday, the job checks the results and posts the summary to the team.", "ignored")
+        self.assertEqual((result.returncode, result.stdout, log), (0, "", ""))
+
+    def test_valid_rewrite_replaces_the_shown_text(self):
+        result, log = self.run_hook(self.BAD, self.GOOD)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"displayContent": self.GOOD})
+        self.assertIn('"outcome": "rewritten"', log)
+
+    def test_rewrite_that_drops_a_protected_token_is_rejected(self):
+        dropped = "The rule is loaded. Verify that the rule drops traffic on `port 22` for the web hosts."
+        result, log = self.run_hook(self.BAD, dropped)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("protected token lost", log)
+
+    def test_rewrite_that_keeps_a_finding_falls_back_to_the_original(self):
+        result, log = self.run_hook(self.BAD, self.BAD.replace(EM, ","))
+        self.assertEqual(result.stdout, "")
+        self.assertIn("finding(s) left", log)
+
+    def test_nested_call_and_short_text_skip_the_hook(self):
+        self.assertEqual(self.run_hook(self.BAD, self.GOOD, {"CLAUDE_PROSE_REWRITE": "1"})[0].stdout, "")
+        self.assertEqual(self.run_hook(f"Done {EM} ok", self.GOOD)[0].stdout, "")
+
+    def test_missing_model_shows_the_original(self):
+        result, _ = self.run_hook(self.BAD, None, {"PROSE_REWRITE_CLAUDE": "/nonexistent/claude"})
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+
+
+class PreservationTests(unittest.TestCase):
+    def test_word_drift_and_structure_checks(self):
+        import rewrite
+
+        original = "The service restarted and the health check passed on the staging host after the deploy finished."
+        self.assertTrue(rewrite.preserved(original, original.replace("passed", "succeeded"))[0])
+        invented = original + " The database migration also completed without errors on the production cluster."
+        self.assertFalse(rewrite.preserved(original, invented)[0])
+        self.assertFalse(rewrite.preserved("Run `make test` now.", "Run `make check` now.")[0])
+        self.assertFalse(rewrite.preserved("Open https://a.example/x now.", "Open the site now.")[0])
+        self.assertFalse(rewrite.preserved("```\nx\n```\nText here.", "Text here.")[0])
 
 
 class MergeGateTests(unittest.TestCase):
