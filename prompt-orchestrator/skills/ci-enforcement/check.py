@@ -53,7 +53,7 @@ import ui_strings  # noqa: E402
 EDIT_GATES = {
     "prose.em-dash", "prose.en-dash-separator", "prose.banned-opener", "prose.banned-phrase",
     "prose.spaced-dash", "prose.x-not-y", "prose.inline-list-colon", "prose.back-reference",
-    "prose.quantifier", "prose.aphorism", "prose.exemption-marker",
+    "prose.quantifier", "prose.aphorism", "prose.exemption-marker", "prose.opening-article",
 }
 
 # Checker id -> (subcommand, what it reports). rules.yaml must name each one exactly once.
@@ -66,6 +66,7 @@ CHECKERS = {
     "prose.spaced-dash": ("prose", "spaced hyphen used as a dash (Addendum A8)"),
     "prose.x-not-y": ("prose", "X-not-Y contrast or two-beat antithesis (Addendum A7)"),
     "prose.inline-list-colon": ("prose", "colon before an inline list (Addendum A1)"),
+    "prose.opening-article": ("prose", "sentence opening with A or An for a known item (Addendum A6)"),
     "prose.back-reference": ("prose", "it, they, them, this or that pointing at an earlier noun (Addendum A4)"),
     "prose.quantifier": ("prose", "every, any, all, each, always or never as filler (Addendum A2)"),
     "prose.sequence-word": ("prose", "then between subject and verb (Addendum A5)"),

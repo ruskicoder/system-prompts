@@ -99,6 +99,13 @@ class MessageTests(unittest.TestCase):
         self.assertEqual(self.texts('tea pr create --title "T3" --description "D3"'), ["T3", "D3"])
         self.assertEqual(self.texts("gh pr list --search x"), [])
 
+    def test_fj_title_is_positional_and_merge_uses_flags(self):
+        self.assertEqual(self.texts('fj pr create "Add the guard" --body "Body here" --base main'),
+                         ["Add the guard", "Body here"])
+        self.assertEqual(self.texts('fj pr create --base main "Title two" --body-file /nonexistent'), ["Title two"])
+        self.assertEqual(self.texts('fj pr merge 5 --title "Merge title" --message "Merge body"'),
+                         ["Merge title", "Merge body"])
+
     def test_body_file_is_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "b.md").write_text("Body from file.\n", encoding="utf-8")
@@ -167,24 +174,153 @@ class BashGateTests(unittest.TestCase):
         self.assertTrue(guard.watches("python3 build.py"))
 
 
-class ReplyGateTests(unittest.TestCase):
-    def reply(self, text: str, state: str, session: str = "s1") -> subprocess.CompletedProcess:
-        return call({"hook_event_name": "Stop", "last_assistant_message": text, "session_id": session},
-                    {"PROSE_GUARD_STATE": state})
+class DisplayHookTests(unittest.TestCase):
+    BAD = f"The rule is loaded {EM} verify that the rule drops traffic on `port 22` and `port 443` for every host."
+    GOOD = "The rule is loaded. Verify that the rule drops traffic on `port 22` and `port 443` for the web hosts."
 
-    def test_bad_reply_blocks_twice_then_allows(self):
-        bad = f"The rule is loaded {EM} verify that the rule drops traffic on every port."
-        with tempfile.TemporaryDirectory() as state:
-            self.assertEqual(self.reply(bad, state).returncode, 2)
-            self.assertEqual(self.reply(bad, state).returncode, 2)
-            third = self.reply(bad, state)
-            self.assertEqual(third.returncode, 0, third.stderr)
-            self.assertIn("stop allowed", third.stdout)
+    def run_hook(self, text: str, rewrite: str | None, env_extra: dict | None = None):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp, "claude")
+            out = Path(tmp, "out.txt")
+            out.write_text(rewrite or "", encoding="utf-8")
+            fake.write_text(f'#!/bin/sh\ncat "{out}"\n', encoding="utf-8")
+            fake.chmod(0o755)
+            env = {"PROSE_REWRITE_CLAUDE": str(fake), "PROSE_GUARD_STATE": str(Path(tmp, "state"))}
+            env.update(env_extra or {})
+            payload = {"hook_event_name": "MessageDisplay", "delta": text, "final": True, "index": 0}
+            result = call(payload, env)
+            log = Path(tmp, "state", "display.log")
+            return result, (log.read_text(encoding="utf-8") if log.exists() else "")
 
-    def test_clean_and_short_replies_pass(self):
-        with tempfile.TemporaryDirectory() as state:
-            self.assertEqual(self.reply("On Monday, the job checks the results and posts the summary.", state).returncode, 0)
-            self.assertEqual(self.reply(f"Done {EM} ok", state).returncode, 0)
+    def test_clean_text_passes_untouched_and_calls_no_model(self):
+        result, log = self.run_hook("On Monday, the job checks the results and posts the summary to the team.", "ignored")
+        self.assertEqual((result.returncode, result.stdout, log), (0, "", ""))
+
+    def test_valid_rewrite_replaces_the_shown_text(self):
+        result, log = self.run_hook(self.BAD, self.GOOD)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"displayContent": self.GOOD})
+        self.assertIn('"outcome": "rewritten"', log)
+
+    def test_rewrite_that_drops_a_protected_token_is_rejected(self):
+        dropped = "The rule is loaded. Verify that the rule drops traffic on `port 22` for the web hosts."
+        result, log = self.run_hook(self.BAD, dropped)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("protected token lost", log)
+
+    def test_rewrite_that_keeps_a_finding_falls_back_to_the_original(self):
+        result, log = self.run_hook(self.BAD, self.BAD.replace(EM, ","))
+        self.assertEqual(result.stdout, "")
+        self.assertIn("finding(s) left", log)
+
+    def test_nested_call_and_short_text_skip_the_hook(self):
+        self.assertEqual(self.run_hook(self.BAD, self.GOOD, {"CLAUDE_PROSE_REWRITE": "1"})[0].stdout, "")
+        self.assertEqual(self.run_hook(f"Done {EM} ok", self.GOOD)[0].stdout, "")
+
+    def test_missing_model_shows_the_original(self):
+        result, _ = self.run_hook(self.BAD, None, {"PROSE_REWRITE_CLAUDE": "/nonexistent/claude"})
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+
+
+class BlockTests(unittest.TestCase):
+    def test_split_blocks_keeps_a_fence_whole(self):
+        import rewrite
+
+        text = "First block.\n\n```\ncode\n\nmore code\n```\n\nLast block."
+        spans = rewrite.split_blocks(text)
+        lines = text.split("\n")
+        self.assertEqual(["\n".join(lines[a:b]) for a, b in spans],
+                         ["First block.", "```\ncode\n\nmore code\n```", "Last block."])
+
+    def test_only_flagged_blocks_are_rewritten(self):
+        import rewrite
+
+        calls = []
+
+        def fake(prompt, timeout):
+            calls.append(prompt)
+            return "The rule is loaded. Verify that the rule drops traffic."
+
+        original = rewrite.call_model
+        rewrite.call_model = fake
+        try:
+            text = f"On Monday, the job runs and posts the summary.\n\nThe rule is loaded {EM} verify that it drops traffic.\n\n```\nx {EM} y\n```"
+            findings = lambda t: [(f.line, f.checker, f.message) for f in check.prose_findings("r.md", t)  # noqa: E731
+                                  if f.checker in check.EDIT_GATES]
+            shown, outcome = rewrite.rewrite_blocks(text, findings)
+        finally:
+            rewrite.call_model = original
+        self.assertEqual(outcome, "rewritten")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(shown, text.replace(f"The rule is loaded {EM} verify that it drops traffic.",
+                                             "The rule is loaded. Verify that the rule drops traffic."))
+
+
+class PreservationTests(unittest.TestCase):
+    def test_word_drift_and_structure_checks(self):
+        import rewrite
+
+        original = "The service restarted and the health check passed on the staging host after the deploy finished."
+        self.assertTrue(rewrite.preserved(original, original.replace("passed", "succeeded"))[0])
+        invented = original + " The database migration also completed without errors on the production cluster."
+        self.assertFalse(rewrite.preserved(original, invented)[0])
+        self.assertFalse(rewrite.preserved("Run `make test` now.", "Run `make check` now.")[0])
+        self.assertFalse(rewrite.preserved("Open https://a.example/x now.", "Open the site now.")[0])
+        self.assertFalse(rewrite.preserved("```\nx\n```\nText here.", "Text here.")[0])
+
+    def test_repeated_noun_adds_no_drift(self):
+        import rewrite
+
+        original = "The hook failed and the hook should rewrite text. It showed the sentence."
+        fixed = "The hook failed and the hook should rewrite text. The hook showed the sentence."
+        self.assertTrue(rewrite.preserved(original, fixed)[0])
+
+
+class OpeningArticleTests(unittest.TestCase):
+    def test_sentence_openers_a_and_an_are_flagged(self):
+        flagged = lambda t: [c for c, _ in addendum_a.scan_line(t, t)]  # noqa: E731
+        self.assertIn("prose.opening-article", flagged("A watchdog stalks the search."))
+        self.assertIn("prose.opening-article", flagged("On Monday. An error ends the run."))
+        self.assertEqual([], flagged("The watchdog watches the search service."))
+        self.assertEqual([], flagged("A and B differ in size."))
+        self.assertIn("prose.opening-article", check.EDIT_GATES)
+
+
+class TomlAndRustStringTests(unittest.TestCase):
+    def test_toml_values_under_a_messages_folder_are_scanned(self):
+        text = 'title = "Open the file"\n[err]\nbad = "The file is missing, so retry."\nid = "abc"\n'
+        self.assertEqual([(1, "Open the file"), (3, "The file is missing, so retry.")],
+                         ui_strings.extract("messages/en.toml", text))
+        self.assertFalse(ui_strings.applies("Cargo.toml"))
+
+    def test_rust_literals_read_placeholders_and_raw_strings(self):
+        text = ('// A comment line that is skipped here.\n'
+                'let a = "Could not open {path}, so retry.";\n'
+                'let b = r#"Raw string with quotes inside"#;\n'
+                'let c = "ok";\n')
+        self.assertEqual([(2, "Could not open X, so retry."), (3, "Raw string with quotes inside")],
+                         ui_strings.extract("src/messages.rs", text))
+        self.assertTrue(ui_strings.applies("src/messages.rs"))
+        self.assertFalse(ui_strings.applies("src/main.rs"))
+
+    def test_a_bad_rust_string_blocks_as_an_added_finding(self):
+        after = 'let a = "The job runs \u2014 verify the result.";\n'.replace("\\u2014", EM)
+        found = check.added_findings("src/messages.rs", "", after)
+        self.assertEqual(["prose.em-dash"], [f.checker for f in found])
+
+    def test_ui_paths_from_the_harness_config_add_folders(self):
+        import tempfile, os
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".harness.toml").write_text('ui_paths = ["crates/app/text/"]\n')
+            old = os.getcwd()
+            os.chdir(tmp)
+            ui_strings.configured_paths.cache_clear()
+            try:
+                self.assertTrue(ui_strings.applies("crates/app/text/errors.rs"))
+                self.assertFalse(ui_strings.applies("crates/app/src/lib.rs"))
+            finally:
+                os.chdir(old)
+                ui_strings.configured_paths.cache_clear()
 
 
 class MergeGateTests(unittest.TestCase):

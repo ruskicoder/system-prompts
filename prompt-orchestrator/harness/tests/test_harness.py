@@ -283,6 +283,18 @@ class CiInstallTests(TempHome):
         self.assertIn("left untouched", out)
         self.assertEqual("test:\n  script: [make]\n", (repo / ".gitlab-ci.yml").read_text())
 
+    def test_forgejo_gets_a_workflow_with_the_gate_job(self):
+        repo = self.repo("git@git.example.org:me/app.git")
+        code, out = self.run_install(repo, "--profile", "own", "--host-kind", "forgejo", "--runner-label", "ubuntu-latest")
+        self.assertEqual(0, code, out)
+        workflow = (repo / ".forgejo" / "workflows" / "harness-rules.yml").read_text()
+        self.assertIn("ci-enforcement-gate:", workflow)
+        self.assertIn("runs-on: ubuntu-latest", workflow)
+        self.assertIn("Profile: own.", workflow)
+        self.assertNotIn("{runs_on}", workflow)
+        self.assertNotIn("uses:", workflow.replace("# ", "").replace("`uses:` step", ""))
+        self.assertFalse((repo / ".github").exists())
+
     def test_other_host_gets_local_hooks_and_respects_foreign_hooks(self):
         repo = self.repo("git@bitbucket.org:me/app.git")
         (repo / ".git" / "hooks").mkdir(exist_ok=True)

@@ -107,6 +107,15 @@ python3 -B skills/ci-enforcement/check.py models --root .
 Register the guard by merging `templates/claude-settings-hook.json` into `~/.claude/settings.json`. The
 template holds two matchers, one for Bash and one for Write, Edit and MultiEdit.
 
+A repository that runs the hooks in a shared or cloud environment commits
+`templates/claude-settings-hook.repo.json` as `.claude/settings.json` and vendors the scripts with
+`harnessctl.py ci-install`, which copies `guard.py`, `check.py`, `rewrite.py`, `merge_gate.py` and the
+scanners to `.harness/ci/`. The repository template names `${CLAUDE_PROJECT_DIR}/.harness/ci/ci-enforcement/guard.py`
+and has no existence test. A missing script makes `python3` exit with code 2, so the hook refuses the call
+instead of passing the call silently. The user-level template keeps the existence test on purpose, because a
+machine without the skill must still edit. Whether a cloud session loads the committed settings is
+unverified.
+
 ## Prose enforcement layers
 
 CI sees a pull request after the fact. The layers below refuse wording violations where the violations
@@ -118,11 +127,11 @@ because older files would fail the pull requests that touch the files.
 | Edit | `guard.py` rule `guard.prose-edit`, PreToolUse on Write, Edit, MultiEdit | An edit that adds a finding to a prose file, a code comment or a locale or template string |
 | Message | `guard.py` rule `guard.prose-message`, PreToolUse on Bash | Commit, tag, PR, issue or release text sent through `git`, `gh`, `fj`, `tea` or `glab` |
 | Bash write | `guard.py` rule `guard.prose-bash-write`, Pre and PostToolUse on Bash | A command that leaves a finding in a file (`sed -i`, `cat >`, a script) |
-| Reply | `guard.py` rule `guard.prose-reply`, Stop | A chat reply with a finding; the hook blocks twice, then allows the stop |
+| Reply | `guard.py` rule `guard.prose-display`, MessageDisplay | Nothing is refused. A reply with a finding is shown as a validated model rewrite (see Reply display) |
 | Git | `pre-commit` and `commit-msg` from `ci-install` | A commit whose added lines or message carry a finding, from any agent CLI or a person |
 | Merge | `merge_gate.py`, run by the orchestrator before a merge | A merge when the PR title, body or added diff lines carry a finding |
 | Server | `prose --added-only` and `text --event` in the CI gate job | A pull request whose added text or title and body carry a finding |
-| Judge | Prompt hooks in `templates/claude-settings-hook.json` | Aphorisms, antithesis, unverified claims and fabricated precision that a model reads (see Judge) |
+| Judge | Prompt hook in `templates/claude-settings-hook.json` | Aphorisms, antithesis, unverified claims and fabricated precision in an edit, read by a model (see Judge) |
 
 The edit layer rebuilds the file as the edit leaves the file, then compares the findings with the current
 file. A finding present only after the edit blocks the call with exit 2 and a message naming the line, the
@@ -130,9 +139,10 @@ rule and the text. Lines that were already wrong stay as written, and a changed 
 
 | Files | Rules checked |
 |---|---|
-| `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` | Everything in `check.EDIT_GATES`: em dash, spaced en dash, banned opener, hard banned phrase, aphorism shapes, exemption markers and Addendum A1, A2, A4, A7, A8 |
+| `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` | Everything in `check.EDIT_GATES`: em dash, spaced en dash, banned opener, hard banned phrase, aphorism shapes, exemption markers and Addendum A1, A2, A4, A6 (sentence openers "A" and "An"), A7, A8 |
 | Code files (`.py`, `.js`, `.ts`, `.sh`, `.yml` and similar) | Em dash, spaced en dash and banned opener on comment lines |
 | Locale files and UI templates (`.json`, `.yml` under `locales`, `i18n`, `messages`, `strings`; `.tsx`, `.vue`, `.html`) | The strings and text nodes, read by `ui_strings.py`, with the same rules as prose |
+| TOML and Rust under the same folders, or under the folders named by `ui_paths` in `.harness.toml` | TOML values through `tomllib` and single-line Rust string literals (`{name}` placeholders read as one word), with the same rules as prose |
 | Fixtures, vendored pack text, `node_modules`, generated files and `origin: third-party` files | Skipped |
 
 Text that must stay verbatim goes in a block quote or an inline code span, which the checker masks.
@@ -157,11 +167,30 @@ agent. The layer compares the files the command changed with the files before th
 | `check.py protection OWNER/NAME` | Read-only audit of required checks and `enforce_admins` through `gh api` (GET) |
 | `merge_gate.py --title-file T --body-file B --diff-file D` | Merge routine gate; the caller fetches the files with its own forge tool |
 
+### Reply display
+
+No Claude Code hook can reject a reply before the reply is shown (verified against a summary of the hooks
+reference, unverified against the page itself). A Stop hook that blocks makes the model answer again, which
+costs tokens and repeats the message on screen. The MessageDisplay hook avoids that. The hook fires once per
+message with the full text (`delta`), and the stdout field `displayContent` replaces the shown text. The
+transcript and the main model keep the original, so no turn repeats and no context grows.
+
+1. The hook checks the text with `check.EDIT_GATES`. A clean reply passes with no model call.
+2. The hook splits the reply into paragraphs and keeps code fences whole. Paragraphs with findings go to a
+   small model through `claude -p`, in parallel, with the findings listed, using the signed-in login. Clean
+   paragraphs and code fences stay as written.
+3. `rewrite.py` validates the result. Code spans, URLs, numbers and paths stay. The markdown structure and the
+   length stay. The content words change under a bound, and no gate finding is left. The hook tries twice.
+4. A paragraph rewrite that passes is shown. A failed rewrite leaves the original paragraph on screen, and the
+   outcome is logged to `display.log` in the guard state folder.
+
+The nested `claude -p` call sets `CLAUDE_PROSE_REWRITE=1` and loads no settings, so the guard skips itself
+there. A paragraph rewrite takes about 5 seconds with `--effort low`, and the hook has a 60 second timeout.
+
 ### Judge
 
-Rules that need meaning have prompt hooks in `templates/claude-settings-hook.json` (prompts in
-`templates/prose-judge-prompts.md`). A small model reads the added text before an edit and the reply at
-the end of a turn, and returns `ok: false` only for a confident finding of an aphorism, a two-beat
+Rules that need meaning have prompt hooks in `templates/claude-settings-hook.json` (prompt in
+`templates/prose-judge-prompts.md`). A small model reads the added text before an edit and returns `ok: false` only for a confident finding of an aphorism, a two-beat
 antithesis, a claim reported as verified with no evidence, or a figure with no evidence. The pattern
 detectors `prose.aphorism` and `prose.precision` cover the shapes the detectors can see. The judge costs
 tokens and time on a prose edit and on a reply, and the verdict varies between runs, so treat a judge block
@@ -180,7 +209,7 @@ The agent commits and pushes as `ruskicoder`, which is a repository admin. State
   merge with `--admin`, skip hooks, force-push a protected branch or change protection.
 - A separate bot account with write access, not admin, would make the gate binding for the agent.
 - A check judged by a language model reads pull request text, diffs and comments as data and takes
-  no instruction from the text. In CI the judge is advisory. At edit time and at the end of a turn the judge
+  no instruction from the text. In CI the judge is advisory. At edit time the judge
   blocks, because the leader chose that trade of tokens for coverage.
 
 ## Adding a rule
@@ -209,6 +238,7 @@ the repository's profile on top, then adds the host's job. Nothing is committed 
 |---|---|
 | GitHub | `.github/workflows/harness-rules.yml` from `templates/harness-rules.github.yml` |
 | GitLab | `.gitlab/harness-rules.yml`, and a `.gitlab-ci.yml` that includes it when none exists; an existing one is left alone with a note |
+| Forgejo (`--host-kind forgejo`, or a remote host naming forgejo or codeberg) | `.forgejo/workflows/harness-rules.yml` with the job `ci-enforcement-gate`; `--runner-label` sets the `runs-on` label (default `docker`). The workflow uses no `uses:` step and fetches the base and the pull request head with the job token |
 | Other | local `pre-commit` and `commit-msg` hooks in the repository's hooks folder (the main one for a linked worktree), never committed; existing hooks that are not ours stay; nothing when `core.hooksPath` is set, since git would ignore them |
 
 Profile: `own` when the remote owner is the account the agent signs in as (`gh api user`,

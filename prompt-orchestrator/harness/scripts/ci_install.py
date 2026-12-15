@@ -31,6 +31,8 @@ BUNDLE = {  # source path under the skills folder -> path under .harness/ci/
     "ci-enforcement/check.py": "ci-enforcement/check.py",
     "ci-enforcement/addendum_a.py": "ci-enforcement/addendum_a.py",
     "ci-enforcement/ui_strings.py": "ci-enforcement/ui_strings.py",
+    "ci-enforcement/rewrite.py": "ci-enforcement/rewrite.py",
+    "ci-enforcement/merge_gate.py": "ci-enforcement/merge_gate.py",
     "ci-enforcement/guard.py": "ci-enforcement/guard.py",
     "ci-enforcement/allowed-models.txt": "ci-enforcement/allowed-models.txt",
     "no-ai-trailer/scripts/ai_trailer.py": "no-ai-trailer/scripts/ai_trailer.py",
@@ -83,7 +85,8 @@ def parse_remote(url: str) -> tuple[str, str, str]:
     if not host or len(segments) < 2:  # owner plus at least one more segment (GitLab allows subgroups)
         return "other", host, ""
     owner = segments[0]
-    kind = "github" if "github" in host else "gitlab" if "gitlab" in host else "other"
+    kind = ("github" if "github" in host else "gitlab" if "gitlab" in host
+            else "forgejo" if "forgejo" in host or "codeberg" in host else "other")
     return kind, host, owner
 
 
@@ -171,6 +174,7 @@ def run(args) -> int:
     remote = git(repo, "remote", "get-url", "origin") or next(
         (git(repo, "remote", "get-url", r) for r in git(repo, "remote").split()), "")
     kind, host, owner = parse_remote(remote)
+    kind = getattr(args, "host_kind", None) or kind
     profile, why = decide_profile(args, repo, kind, owner)
     src = skills_source()
     templates = src / "ci-enforcement" / "templates"
@@ -186,6 +190,12 @@ def run(args) -> int:
     if kind == "github":
         text = (templates / "harness-rules.github.yml").read_text(encoding="utf-8").replace("{profile}", profile)
         plan.append((repo / ".github" / "workflows" / "harness-rules.yml", text, False))
+    elif kind == "forgejo":
+        text = (templates / "harness-rules.forgejo.yml").read_text(encoding="utf-8").replace("{profile}", profile)
+        text = text.replace("{runs_on}", getattr(args, "runner_label", None) or "docker")
+        plan.append((repo / ".forgejo" / "workflows" / "harness-rules.yml", text, False))
+        if profile == "external":
+            notes.append("Forgejo has no account check here, so style rules stay advisory; pass --profile own for your own repositories")
     elif kind == "gitlab":
         text = (templates / "harness-rules.gitlab.yml").read_text(encoding="utf-8").replace("{profile}", profile)
         plan.append((repo / ".gitlab" / "harness-rules.yml", text, False))
@@ -233,6 +243,6 @@ def run(args) -> int:
         print(f"    {rel}")
     for note in notes:
         print(f"  note: {note}")
-    if written and not args.dry_run and kind in ("github", "gitlab"):
+    if written and not args.dry_run and kind in ("github", "gitlab", "forgejo"):
         print("  nothing is committed or pushed; review the files, then commit them yourself")
     return 0

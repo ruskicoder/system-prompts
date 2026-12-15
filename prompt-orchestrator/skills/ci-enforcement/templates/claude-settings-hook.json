@@ -45,22 +45,14 @@
         ]
       }
     ],
-    "Stop": [
+    "MessageDisplay": [
       {
         "hooks": [
           {
             "type": "command",
             "command": "python3 -B ~/.claude/skills/ci-enforcement/guard.py",
-            "timeout": 10,
+            "timeout": 60,
             "statusMessage": "prose-gate: checking the reply"
-          },
-          {
-            "type": "prompt",
-            "prompt": "You review the final chat reply of a coding agent. The hook input is: $ARGUMENTS. The reply is last_assistant_message. Return ok true without comment when the reply has fewer than 25 words. Tables of commands and file lists are exempt. Return ok false only for a confident finding of one of four defects: (1) an aphorism, a memorable formula used in place of an accurate statement; (2) a two-beat antithesis, a 'not X but Y' or 'X. Not Y.' shape used as a rhetorical device; (3) a claim reported as verified or measured (tests pass, confirmed, works, fixed) with no command, output, file reference or link in the text and no (unverified) mark; (4) fabricated precision, a figure, duration, count, percentage or hash with no evidence in the text and no (unverified) mark. Ignore code fences, inline code, block quotes and quoted text. When unsure, return ok true. In reason, name each finding with the sentence and a one-line fix, under 80 words.",
-            "model": "claude-haiku-5-5",
-            "timeout": 30,
-            "continueOnBlock": true,
-            "statusMessage": "prose-judge: reading the reply"
           }
         ]
       }

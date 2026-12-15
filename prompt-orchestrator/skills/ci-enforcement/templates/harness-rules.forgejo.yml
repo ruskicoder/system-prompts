@@ -1,0 +1,102 @@
+# Installed by the prompt-orchestrator harness (`harnessctl.py ci-install --host-kind forgejo`). Profile: {profile}.
+#
+# Forgejo Actions reads this folder and accepts the GitHub Actions syntax. The workflow uses no `uses:` step,
+# because a bare action name resolves against the instance's actions registry and not against github.com.
+#
+# Safety properties, keep them when editing:
+#   - Trigger is pull_request, never pull_request_target: fork code never runs with a write token.
+#   - The token is the job token of the run and stays inside the fetch command. No secret is referenced.
+#   - The checker in .harness/ci/ comes from the BASE commit, so a pull request cannot weaken the checker.
+#     The pull request can still edit this workflow file: CODEOWNERS on .forgejo/ and .harness/ and a required
+#     status check carry that part. Until the checker is on the base branch, the pull request's copy is used.
+#   - Branch names and pull request text reach the shell only through environment variables and the event file.
+#
+# Branch protection on the repository must list the status check of the job `ci-enforcement-gate` as required.
+# The runner label below must match a label registered on the instance, or the job waits forever.
+
+name: harness-rules
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+jobs:
+  ci-enforcement-gate:
+    runs-on: {runs_on}
+    timeout-minutes: 10
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      SERVER: ${{ github.server_url }}
+      REPO: ${{ github.repository }}
+      FORGE_TOKEN: ${{ github.token }}
+    steps:
+      - name: Tools
+        run: |
+          if ! command -v python3 > /dev/null || ! command -v git > /dev/null; then
+            apt-get update -qq && apt-get install -y -qq python3 git
+          fi
+
+      - name: Fetch the base and the pull request head
+        run: |
+          set -eu
+          git init -q pr
+          cd pr
+          git remote add origin "$SERVER/$REPO.git"
+          git -c http.extraheader="Authorization: token $FORGE_TOKEN" fetch -q origin \
+            "+refs/heads/$BASE_REF:refs/remotes/origin/base" "+refs/pull/$PR_NUMBER/head:refs/remotes/origin/head"
+          git checkout -q --detach "$HEAD_SHA"
+          git worktree add -q --detach ../base "$BASE_SHA"
+
+      - name: Pick the checker
+        run: |
+          set -eu
+          src=base
+          if [ ! -f base/.harness/ci/ci-enforcement/check.py ]; then
+            src=pr
+            echo "warning: the base branch has no checker yet; using the pull request's copy for this run."
+          fi
+          {
+            echo "CHECKER=$src/.harness/ci/ci-enforcement/check.py"
+            echo "SUBCMDS=,$(python3 -B "$src/.harness/ci/ci-enforcement/check.py" --help | grep -o '{rules,[a-z,]*}' | head -1 | tr -d '{}'),"
+          } >> "$GITHUB_ENV"
+
+      - name: Rule registry
+        run: python3 -B "$CHECKER" rules
+
+      - name: Prose in changed files
+        run: python3 -B "$CHECKER" prose --repo pr --base "$BASE_SHA" --head "$HEAD_SHA"
+
+      - name: AI attribution in commits and the pull request text
+        run: python3 -B "$CHECKER" attribution --repo pr --base "$BASE_SHA" --head "$HEAD_SHA" --event "$GITHUB_EVENT_PATH"
+
+      - name: Added text follows the prose rules
+        run: |
+          if python3 -B "$CHECKER" prose --help | grep -q -- --added-only; then
+            python3 -B "$CHECKER" prose --added-only --repo pr --base "$BASE_SHA" --head "$HEAD_SHA"
+          else
+            echo "warning: the base checker has no --added-only mode yet; skipped until it is merged."
+          fi
+
+      - name: Pull request title and body follow the prose rules
+        run: |
+          case "$SUBCMDS" in
+            *,text,*) python3 -B "$CHECKER" text --event "$GITHUB_EVENT_PATH" ;;
+            *) echo "warning: the base checker has no text check yet; skipped until it is merged." ;;
+          esac
+
+      - name: Credentials in changed files
+        run: |
+          case "$SUBCMDS" in
+            *,secrets,*) python3 -B "$CHECKER" secrets --repo pr --base "$BASE_SHA" --head "$HEAD_SHA" ;;
+            *) echo "warning: the base checker has no secrets check yet; skipped until it is merged." ;;
+          esac
+
+      - name: Invisible characters in agent rule files
+        run: |
+          case "$SUBCMDS" in
+            *,unicode,*) python3 -B "$CHECKER" unicode --repo pr --base "$BASE_SHA" --head "$HEAD_SHA" ;;
+            *) echo "warning: the base checker has no unicode check yet; skipped until it is merged." ;;
+          esac
