@@ -26,10 +26,11 @@ from pathlib import Path
 import harness_lib as h
 
 HOOK_MARK = "# prompt-orchestrator-harness ci-install"
-STYLE_RULES = ("prose.em-dash", "prose.en-dash-separator", "prose.banned-opener", "prose.banned-phrase")
+STYLE_RULES = ("prose.em-dash", "prose.en-dash-separator", "prose.banned-opener", "prose.banned-phrase", "prose.message")
 BUNDLE = {  # source path under the skills folder -> path under .harness/ci/
     "ci-enforcement/check.py": "ci-enforcement/check.py",
     "ci-enforcement/addendum_a.py": "ci-enforcement/addendum_a.py",
+    "ci-enforcement/ui_strings.py": "ci-enforcement/ui_strings.py",
     "ci-enforcement/guard.py": "ci-enforcement/guard.py",
     "ci-enforcement/allowed-models.txt": "ci-enforcement/allowed-models.txt",
     "no-ai-trailer/scripts/ai_trailer.py": "no-ai-trailer/scripts/ai_trailer.py",
@@ -45,7 +46,7 @@ PRE_COMMIT = f"""#!/bin/sh
 C="$(git rev-parse --show-toplevel)/.harness/ci/ci-enforcement/check.py"
 [ -f "$C" ] || exit 0
 git diff --cached --name-only --diff-filter=ACMR -z | xargs -0 -r sh -c '
-  python3 -B "$0" prose "$@" && python3 -B "$0" secrets "$@" && python3 -B "$0" unicode "$@"' "$C"
+  python3 -B "$0" prose --added-only "$@" && python3 -B "$0" secrets "$@" && python3 -B "$0" unicode "$@"' "$C"
 """
 COMMIT_MSG = f"""#!/bin/sh
 {HOOK_MARK}
@@ -53,8 +54,9 @@ C="$(git rev-parse --show-toplevel)/.harness/ci/ci-enforcement/check.py"
 [ -f "$C" ] || exit 0
 # Check only the message: drop the diff that `git commit -v` appends below the scissors line.
 MSG="$(mktemp)"
-sed '/^# ------------------------ >8 ------------------------$/,$d' "$1" > "$MSG"
+sed '/^# ------------------------ >8 ------------------------$/,$d' "$1" | grep -v '^#' > "$MSG"
 python3 -B "$C" attribution --pr-body-file "$MSG"; code=$?
+if [ $code -eq 0 ]; then python3 -B "$C" text "$MSG"; code=$?; fi
 rm -f "$MSG"
 exit $code
 """

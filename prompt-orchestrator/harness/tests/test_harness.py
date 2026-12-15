@@ -294,6 +294,29 @@ class CiInstallTests(TempHome):
         self.assertEqual("#!/bin/sh\nmine\n", (repo / ".git" / "hooks" / "commit-msg").read_text())
         self.assertFalse((repo / ".github").exists())
 
+    def test_installed_git_hooks_refuse_bad_wording(self):
+        repo = self.repo("git@bitbucket.org:me/app.git")
+        code, out = self.run_install(repo, "--profile", "own")
+        self.assertEqual(0, code, out)
+
+        def git(*args):
+            return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, env=self.env)
+
+        git("config", "user.email", "t@example.com")
+        git("config", "user.name", "T")
+        (repo / "a.md").write_text("On Monday, the job runs.\n")
+        git("add", "a.md")
+        ok = git("commit", "-q", "-m", "feat: add the file")
+        self.assertEqual(0, ok.returncode, ok.stdout + ok.stderr)
+        bad_message = git("commit", "--allow-empty", "-q", "-m", "Let's go now")
+        self.assertNotEqual(0, bad_message.returncode)
+        self.assertIn("banned opener", bad_message.stdout + bad_message.stderr)
+        (repo / "a.md").write_text("On Monday, the job runs.\nThe job runs every week.\n")
+        git("add", "a.md")
+        bad_file = git("commit", "-q", "-m", "fix: tidy the file")
+        self.assertNotEqual(0, bad_file.returncode)
+        self.assertIn("prose.quantifier", bad_file.stdout + bad_file.stderr)
+
     def test_dry_run_writes_nothing(self):
         repo = self.repo("git@github.com:me/app.git")
         out = self.run_install(repo, "--profile", "own", "--dry-run")[1]

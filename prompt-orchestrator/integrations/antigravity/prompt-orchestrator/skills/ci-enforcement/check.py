@@ -3,7 +3,11 @@
 
 Subcommands
     rules        check the registry against the checkers in this file and in guard.py
-    prose        em dash, en dash separator, banned openers and phrases in changed prose files
+    prose        em dash, en dash separator, banned openers and phrases in changed prose files;
+                 --added-only gates the text a change adds, with the Addendum A shapes
+    text         the same rules on raw text (commit message, PR title and body, reply)
+    sweep        worklist of edit-gate findings per tracked file
+    protection   read-only audit of required checks and enforce_admins
     attribution  AI attribution in commit messages and in the pull request title and body
     commits      commit author and committer against an identity allowlist
     models       model ids in plan profiles, agents and workflows against an allowlist
@@ -41,6 +45,7 @@ for sub in ("no-ai-trailer/scripts", "human/scripts", "concision-and-logic/scrip
 sys.path.insert(0, str(HERE))
 
 import addendum_a  # noqa: E402
+import ui_strings  # noqa: E402
 
 # Rules the edit-time guard enforces on the text an edit adds: the four gate rules plus the
 # Addendum A detectors precise enough to block on. CI reports the Addendum A ids as advisories
@@ -48,7 +53,7 @@ import addendum_a  # noqa: E402
 EDIT_GATES = {
     "prose.em-dash", "prose.en-dash-separator", "prose.banned-opener", "prose.banned-phrase",
     "prose.spaced-dash", "prose.x-not-y", "prose.inline-list-colon", "prose.back-reference",
-    "prose.quantifier",
+    "prose.quantifier", "prose.aphorism", "prose.exemption-marker",
 }
 
 # Checker id -> (subcommand, what it reports). rules.yaml must name each one exactly once.
@@ -64,6 +69,11 @@ CHECKERS = {
     "prose.back-reference": ("prose", "it, they, them, this or that pointing at an earlier noun (Addendum A4)"),
     "prose.quantifier": ("prose", "every, any, all, each, always or never as filler (Addendum A2)"),
     "prose.sequence-word": ("prose", "then between subject and verb (Addendum A5)"),
+    "prose.aphorism": ("prose", "aphorism formula in place of an accurate statement"),
+    "prose.precision": ("prose", "figure, duration or hash with no evidence on the line (advisory candidate)"),
+    "prose.exemption-marker": ("prose", "an edit adds a generated or third-party marker that skips the checks"),
+    "repo.protection": ("protection", "default branch lacks required checks or enforce_admins"),
+    "prose.message": ("text", "commit, tag or PR text breaking the edit-gate rules"),
     "attribution.commit": ("attribution", "AI attribution line in a commit message"),
     "attribution.pr": ("attribution", "AI attribution line in the PR title or body"),
     "commits.identity": ("commits", "author or committer not on the allowlist"),
@@ -155,8 +165,8 @@ def registry_problems(rules: list[dict], known: set[str]) -> list[str]:
             problems.append(f"{rid}: layer must be one of {sorted(LAYERS)}")
         elif rule.get("checker", "none") == "none" and rule["layer"] != "guidance":
             problems.append(f"{rid}: a rule without a checker is guidance")
-        elif rule.get("checker", "none").startswith("guard.py") and rule["layer"] != "pre-action":
-            problems.append(f"{rid}: guard.py rules are pre-action")
+        elif rule.get("checker", "none").startswith("guard.py") and rule["layer"] not in {"pre-action", "post-action"}:
+            problems.append(f"{rid}: guard.py rules are pre-action or post-action")
         elif rule.get("checker", "none").startswith("check.py") and rule["layer"] != "merge":
             problems.append(f"{rid}: check.py rules are merge")
         if rule.get("enforcement") not in {"gate", "advisory"}:
@@ -249,9 +259,15 @@ PLACEHOLDER_CELL = re.compile(r"\|\s*[—–]\s*(?=\|)")
 GENERATED = re.compile(r"(?i)this file is (auto-?)?generated|<!--\s*generated (from|by)\b|\bdo not hand-edit\b")
 
 
+def exempt_reason(text: str) -> str:
+    """Why the checks skip this text: vendored text stays as written, generated files are checked at their source."""
+    if front_matter(text).get("origin") == "third-party":
+        return "third-party"
+    return "generated" if GENERATED.search(text[:800]) else ""
+
+
 def prose_findings(path: str, text: str) -> list[Finding]:
-    # Vendored text stays as written; generated files are checked at their source.
-    if front_matter(text).get("origin") == "third-party" or GENERATED.search(text[:800]):
+    if exempt_reason(text):
         return []
     findings = []
     masked = mask_prose(text)
@@ -280,13 +296,71 @@ COMMENT_LINE = re.compile(r"^\s*(?:#(?!!)|//|/\*|\*|--|;)")
 
 def comment_findings(path: str, text: str) -> list[Finding]:
     """Dash and opener rules on the comment lines of a code file; strings and code stay untouched."""
-    if front_matter(text).get("origin") == "third-party" or GENERATED.search(text[:800]):
+    if exempt_reason(text):
         return []
     findings = []
     for number, line in enumerate(text.splitlines(), start=1):
         if COMMENT_LINE.match(line):
             findings += hard_line_findings(path, line, number)
     return findings
+
+
+def string_findings(path: str, text: str) -> list[Finding]:
+    """Hard rules and Addendum A on the user-facing strings of locale files and UI templates."""
+    if not ui_strings.applies(path) or exempt_reason(text):
+        return []
+    findings = []
+    for number, string in ui_strings.extract(path, text):
+        findings += hard_line_findings(path, string, number)
+        findings += [Finding(c, path, m, number) for c, m in addendum_a.scan_line(string, string)]
+    return findings
+
+
+CODE_SUFFIXES = {
+    ".py", ".js", ".cjs", ".mjs", ".ts", ".tsx", ".jsx", ".sh", ".bash", ".zsh", ".rb", ".go", ".rs", ".java",
+    ".kt", ".swift", ".c", ".h", ".cpp", ".cs", ".php", ".sql", ".yml", ".yaml", ".toml", ".ps1", ".lua",
+}
+# The edit-time scan skips generated and vendored folders but, unlike CI, checks the .claude memory folder.
+EDIT_EXCLUDES = [p for p in DEFAULT_EXCLUDES if ".claude" not in p and "CHANGELOG" not in p]
+
+
+def scan_any(path: str, text: str) -> list[Finding]:
+    suffix = Path(path).suffix.lower()
+    if suffix in PROSE_SUFFIXES:
+        return prose_findings(path, text)
+    findings = comment_findings(path, text) if suffix in CODE_SUFFIXES else []
+    return findings + string_findings(path, text)
+
+
+def scannable(path: str) -> bool:
+    suffix = Path(path).suffix.lower()
+    return not excluded(path, EDIT_EXCLUDES) and (
+        suffix in PROSE_SUFFIXES or suffix in CODE_SUFFIXES or ui_strings.applies(path))
+
+
+def added_findings(path: str, before: str, after: str, markers: bool = True) -> list[Finding]:
+    """Edit-gate findings in `after` that `before` did not already have; older findings are ignored."""
+    if not scannable(path):
+        return []
+    import collections
+
+    def keyed(text: str) -> list[tuple[tuple[str, str, str], Finding]]:
+        lines = text.splitlines()
+        return [((f.checker, f.message, lines[f.line - 1].strip() if 0 < f.line <= len(lines) else ""), f)
+                for f in scan_any(path, text) if f.checker in EDIT_GATES]
+
+    known = collections.Counter(key for key, _ in keyed(before))
+    added = []
+    for key, finding in keyed(after):
+        if known[key] > 0:
+            known[key] -= 1
+        else:
+            added.append(finding)
+    reason = exempt_reason(after)
+    if markers and reason and not exempt_reason(before) and Path(path).suffix.lower() in PROSE_SUFFIXES | {".json"}:
+        added.append(Finding("prose.exemption-marker", path,
+                             f"{reason} marker added: the exemption skips the prose checks, so the leader decides", 1))
+    return added
 
 
 def phrase_findings(path: str, text: str) -> list[Finding]:
@@ -309,6 +383,11 @@ def excluded(path: str, patterns: list[str]) -> bool:
     return any(fnmatch.fnmatch(path, p) for p in patterns)
 
 
+def git_show(repo: str, rev: str, name: str) -> str:
+    out = subprocess.run(["git", "-C", repo, "show", f"{rev}:{name}"], capture_output=True, text=True)
+    return out.stdout if out.returncode == 0 else ""
+
+
 def cmd_prose(args) -> list[Finding]:
     repo = Path(args.repo)
     if args.paths:
@@ -318,12 +397,76 @@ def cmd_prose(args) -> list[Finding]:
     else:
         raise SystemExit("error: give PATHs or --base and --head")
     patterns = DEFAULT_EXCLUDES + args.exclude
+    root = git(args.repo, "merge-base", args.base, args.head).strip() if args.added_only and args.base else \
+        ("HEAD" if args.added_only else "")
     findings = []
     for name in names:
         path = Path(name) if Path(name).is_absolute() else repo / name
-        if path.suffix.lower() not in PROSE_SUFFIXES or excluded(name, patterns) or not path.is_file():
+        if not path.is_file() or excluded(name, patterns):
             continue
-        findings += prose_findings(name, path.read_text(encoding="utf-8", errors="replace"))
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if args.added_only:
+            # Added text only: the Addendum A shapes gate here, older lines stay untouched.
+            findings += added_findings(name, git_show(args.repo, root, name) if root else "", text)
+        elif path.suffix.lower() in PROSE_SUFFIXES:
+            findings += prose_findings(name, text)
+    return findings
+
+
+def cmd_text(args) -> list[Finding]:
+    """Scan raw text (commit message, PR title and body, reply) as prose; `-` reads stdin."""
+    findings = []
+    for name in args.paths:
+        text = sys.stdin.read() if name == "-" else Path(name).read_text(encoding="utf-8", errors="replace")
+        findings += prose_findings("stdin.md" if name == "-" else name, text)
+    event = args.event or os.environ.get("GITHUB_EVENT_PATH")
+    if args.event or not args.paths:
+        pull = (json.loads(Path(event).read_text(encoding="utf-8")) if event else {}).get("pull_request") or {}
+        for label in ("title", "body"):
+            findings += prose_findings(f"pull-request-{label}", pull.get(label) or "")
+    return findings
+
+
+def cmd_sweep(args) -> list[Finding]:
+    """Worklist for a system-wide prose pass: edit-gate findings per file across the tracked tree."""
+    import collections
+
+    names = [n for n in git(args.repo, "ls-files", "-z").split("\0") if n]
+    rows = []
+    for name in names:
+        path = Path(args.repo) / name
+        if not scannable(name) or not path.is_file():
+            continue
+        found = [f for f in scan_any(name, path.read_text(encoding="utf-8", errors="replace")) if f.checker in EDIT_GATES]
+        if found:
+            rows.append((len(found), name, collections.Counter(f.checker for f in found)))
+    rows.sort(key=lambda r: (-r[0], r[1]))
+    total = sum(r[0] for r in rows)
+    print(f"sweep: {total} edit-gate finding(s) in {len(rows)} of {len(names)} tracked files")
+    for count, name, by in rows[:args.top]:
+        kinds = ", ".join(f"{k.removeprefix('prose.')} {v}" for k, v in by.most_common())
+        print(f"{count:5d}  {name}  [{kinds}]")
+    if len(rows) > args.top:
+        print(f"... {len(rows) - args.top} more files; raise --top")
+    return []
+
+
+def cmd_protection(args) -> list[Finding]:
+    """Read-only audit of branch protection through `gh api` (GET): required checks and enforce_admins."""
+    out = subprocess.run(["gh", "api", f"repos/{args.slug}/branches/{args.branch}/protection"],
+                         capture_output=True, text=True)
+    if out.returncode != 0:
+        raise SystemExit(f"error: could not read protection for {args.slug}@{args.branch}: {out.stderr.strip()}")
+    data = json.loads(out.stdout)
+    checks = data.get("required_status_checks") or {}
+    required = set(checks.get("contexts") or []) | {c.get("context") for c in checks.get("checks") or []}
+    findings = []
+    for name in args.require or ["ci-enforcement-gate", "quality"]:
+        if name not in required:
+            findings.append(Finding("repo.protection", args.slug, f"required check {name!r} is not enforced"))
+    if not (data.get("enforce_admins") or {}).get("enabled"):
+        findings.append(Finding("repo.protection", args.slug, "enforce_admins is off: an admin merges past a red check"))
+    print(f"protection: {args.slug}@{args.branch} requires {sorted(required) or 'no checks'}")
     return findings
 
 
@@ -644,7 +787,22 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("prose")
     range_args(p)
     p.add_argument("--exclude", action="append", default=[], help="extra glob to skip")
+    p.add_argument("--added-only", action="store_true",
+                   help="gate the text added since the merge base, with the edit-gate rules, in prose, comments and UI strings")
     p.add_argument("paths", nargs="*")
+
+    p = sub.add_parser("text")
+    p.add_argument("paths", nargs="*", help="files to scan as prose; - reads stdin")
+    p.add_argument("--event", help="GitHub event JSON; scans the pull request title and body (default $GITHUB_EVENT_PATH)")
+
+    p = sub.add_parser("sweep")
+    p.add_argument("--repo", default=".")
+    p.add_argument("--top", type=int, default=40)
+
+    p = sub.add_parser("protection")
+    p.add_argument("slug", help="owner/name")
+    p.add_argument("--branch", default="master")
+    p.add_argument("--require", action="append", help="required check name; default ci-enforcement-gate and quality")
 
     p = sub.add_parser("attribution")
     range_args(p)
@@ -674,7 +832,10 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     set_gates(Path(args.registry))
-    handler = {"rules": cmd_rules, "prose": cmd_prose, "attribution": cmd_attribution,
+    if (args.command == "text" and "prose.message" in GATE_CHECKERS) or getattr(args, "added_only", False):
+        GATE_CHECKERS.update(EDIT_GATES)
+    handler = {"rules": cmd_rules, "prose": cmd_prose, "text": cmd_text, "sweep": cmd_sweep,
+               "protection": cmd_protection, "attribution": cmd_attribution,
                "commits": cmd_commits, "models": cmd_models, "ui": cmd_ui, "secrets": cmd_secrets,
                "unicode": cmd_unicode}[args.command]
     try:

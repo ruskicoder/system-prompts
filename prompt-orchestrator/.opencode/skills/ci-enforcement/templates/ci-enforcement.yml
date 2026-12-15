@@ -82,6 +82,21 @@ jobs:
       - name: AI attribution in commits and the pull request text
         run: python3 -B "$CHECKER_DIR/check.py" --format github attribution --repo pr --base "$BASE_SHA" --head "$HEAD_SHA" --event "$GITHUB_EVENT_PATH"
 
+      - name: Added text follows the prose rules
+        run: |
+          if python3 -B "$CHECKER_DIR/check.py" prose --help | grep -q -- --added-only; then
+            python3 -B "$CHECKER_DIR/check.py" --format github prose --added-only --repo pr --base "$BASE_SHA" --head "$HEAD_SHA"
+          else
+            echo "::warning::The base checker has no --added-only mode yet; skipped until it is merged."
+          fi
+
+      - name: Pull request title and body follow the prose rules
+        run: |
+          case "$SUBCMDS" in
+            *,text,*) python3 -B "$CHECKER_DIR/check.py" --format github text --event "$GITHUB_EVENT_PATH" ;;
+            *) echo "::warning::The base checker has no text check yet; skipped until it is merged." ;;
+          esac
+
       - name: Credentials in changed files
         run: |
           case "$SUBCMDS" in

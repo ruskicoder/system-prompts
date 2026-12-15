@@ -9,8 +9,10 @@ why; exit 0 lets it run. Refuses:
     guard.force-push-protected  a force push to, or deletion of, a protected branch
     guard.protection-change     gh api (or curl to api.github.com) writing branch protection or rulesets
 
-It also checks Write, Edit and MultiEdit calls and refuses the edit when the text it adds breaks
-prose-and-wording (guard.prose-edit). The guard rebuilds the file as the edit would leave it and
+It also keeps wording clean (prose-and-wording): guard.prose-edit refuses a Write, Edit or MultiEdit that adds
+breaking text; guard.prose-message scans commit, tag and PR text in Bash commands; guard.prose-bash-write
+reports findings a Bash command leaves in files (PostToolUse); guard.prose-reply blocks a reply at Stop.
+For edits, the guard rebuilds the file as the edit would leave it and
 compares the findings with the file as it is now, so only new violations block; lines that were
 already wrong stay untouched. Prose files get every rule in check.EDIT_GATES; code files get the
 dash and opener rules on comment lines.
@@ -22,14 +24,15 @@ Standard library only. Model: skills/no-ai-trailer/scripts/guard.py.
 
 from __future__ import annotations
 
-import collections
 import fnmatch
+import hashlib
 import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 GUARDS = {
@@ -38,12 +41,11 @@ GUARDS = {
     "guard.force-push-protected": "force-pushing to or deleting a protected branch rewrites shared history",
     "guard.protection-change": "changing branch protection or rulesets lifts the gate",
     "guard.prose-edit": "an edit that adds text breaking prose-and-wording",
+    "guard.prose-message": "commit, tag, PR or issue text that breaks prose-and-wording",
+    "guard.prose-bash-write": "a Bash command that leaves text breaking prose-and-wording in a file",
+    "guard.prose-reply": "a chat reply that breaks prose-and-wording",
 }
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit"}
-CODE_SUFFIXES = {
-    ".py", ".js", ".cjs", ".mjs", ".ts", ".tsx", ".jsx", ".sh", ".bash", ".zsh", ".rb", ".go", ".rs", ".java",
-    ".kt", ".swift", ".c", ".h", ".cpp", ".cs", ".php", ".sql", ".yml", ".yaml", ".toml", ".ps1", ".lua",
-}
 MAX_SHOWN = 12
 OPERATORS = {"&&", "||", ";", "|", "&", "\n"}
 WRAPPERS = {"sudo", "env", "command", "time", "nohup", "exec", "xargs"}
@@ -255,35 +257,14 @@ def proposed_texts(payload: dict) -> tuple[str, str, str] | None:
     return path, before, after
 
 
-def new_violations(path: str, before: str, after: str) -> list[tuple[int, str, str, str]]:
-    """(line, rule id, message, line text) for findings the edit adds; older ones are ignored."""
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import check  # noqa: E402
-
-    suffix = Path(path).suffix.lower()
-    excludes = [p for p in check.DEFAULT_EXCLUDES if ".claude" not in p and "CHANGELOG" not in p]
-    if suffix in check.PROSE_SUFFIXES:
-        scan = check.prose_findings
-    elif suffix in CODE_SUFFIXES:
-        scan = check.comment_findings
-    else:
-        return []
-    if check.excluded(path, excludes):
-        return []
-
-    def keyed(text: str) -> list[tuple[tuple[str, str, str], int]]:
-        lines = text.splitlines()
-        return [((f.checker, f.message, lines[f.line - 1].strip() if 0 < f.line <= len(lines) else ""), f.line)
-                for f in scan(path, text) if f.checker in check.EDIT_GATES]
-
-    known = collections.Counter(key for key, _ in keyed(before))
-    added = []
-    for key, line in keyed(after):
-        if known[key] > 0:
-            known[key] -= 1
-        else:
-            added.append((line, key[0], key[1], key[2]))
-    return added
+def block_message(label: str, findings, path: str = "") -> str:
+    shown = [f"  line {f.line} [{f.checker}] {f.message}" for f in findings[:MAX_SHOWN]]
+    more = f"\n  ... and {len(findings) - MAX_SHOWN} more" if len(findings) > MAX_SHOWN else ""
+    where = f" in {path}" if path else ""
+    return (f"{label}: blocked. {len(findings)} wording violation(s){where}:\n" + "\n".join(shown) + more
+            + "\nFollow prose-and-wording (hard rules and Addendum A). Only prose.quantifier takes a waiver:"
+            + " put `prose-allow` on a line that states a universal rule."
+            + " Quote text in a block quote or an inline code span when the text must stay verbatim.")
 
 
 def guard_edit(payload: dict) -> int:
@@ -292,20 +273,238 @@ def guard_edit(payload: dict) -> int:
         return 0
     path, before, after = rebuilt
     try:
-        added = new_violations(path, before, after)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import check  # noqa: E402
+
+        added = check.added_findings(path, before, after)
     except Exception as exc:  # noqa: BLE001
         print(f"ci-enforcement guard: prose check failed to run ({exc!r}); edit allowed, fix the checker.",
               file=sys.stderr)
         return 1
     if not added:
         return 0
-    shown = [f"  line {line} [{rule}] {message}\n    > {text[:140]}" for line, rule, message, text in added[:MAX_SHOWN]]
-    more = f"\n  ... and {len(added) - MAX_SHOWN} more" if len(added) > MAX_SHOWN else ""
-    print(f"guard.prose-edit: blocked. This edit adds {len(added)} wording violation(s) to {path}:\n"
-          + "\n".join(shown) + more
-          + "\nRewrite the added text to follow prose-and-wording (hard rules and Addendum A), then repeat the edit."
-          + " Only prose.quantifier takes a waiver: put `prose-allow` on a line that states a universal rule."
-          + " Quote text in a block quote or an inline code span when it must stay verbatim.", file=sys.stderr)
+    print(block_message("guard.prose-edit", added, path) + " Rewrite the added text, then repeat the edit.",
+          file=sys.stderr)
+    return 2
+
+
+# ---------------------------------------------------------------- text sent through commands
+
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?)\n[ \t]*\2(?=\s|\)|$)", re.DOTALL)
+GH_SUBS, GH_VERBS = {"pr", "issue", "release"}, {"create", "edit", "comment", "review", "merge", "close", "reopen"}
+FORGE_EXES = {"fj", "tea", "glab"}
+GIT_MESSAGE = ({"-m", "--message"}, {"-F", "--file"})
+FORGE_MESSAGE = ({"--title", "-t", "--body", "-b", "--notes", "--message", "-m", "--description", "-d"},
+                 {"--body-file", "-F", "--notes-file"})
+
+
+def git_subcommand(words: list[str]) -> str:
+    i = 1
+    while i < len(words) and words[i].startswith("-"):
+        i += 2 if words[i] in GIT_GLOBAL_WITH_VALUE else 1
+    return words[i] if i < len(words) else ""
+
+
+def message_spec(exe: str, words: list[str]):
+    if exe == "git":
+        return GIT_MESSAGE if git_subcommand(words) in {"commit", "tag", "merge"} else None
+    if exe == "gh":
+        return FORGE_MESSAGE if len(words) > 2 and words[1] in GH_SUBS and words[2] in GH_VERBS else None
+    if exe in FORGE_EXES:
+        return FORGE_MESSAGE if any(w in {"pr", "mr", "issue", "release"} for w in words[1:3]) else None
+    return None
+
+
+def message_texts(command: str, cwd: str | None = None, depth: int = 0) -> list[str]:
+    """Text that a git, gh, fj, tea or glab command sends as a commit, tag, PR, issue or release message."""
+    texts: list[str] = []
+    matched = False
+    for seg in segments(command):
+        words = strip_prefix(seg)
+        if not words:
+            continue
+        exe = os.path.basename(words[0])
+        if exe in SHELLS and depth < 3:
+            for j, w in enumerate(words[1:], start=1):
+                if re.match(r"^-[a-zA-Z]*c$", w) and j + 1 < len(words):
+                    texts += message_texts(words[j + 1], cwd, depth + 1)
+                    break
+            continue
+        spec = message_spec(exe, words)
+        if spec is None:
+            continue
+        matched = True
+        inline, files = spec
+        i = 1
+        while i < len(words):
+            w, value, is_file = words[i], None, False
+            if w in inline and i + 1 < len(words):
+                value, i = words[i + 1], i + 1
+            elif w in files and i + 1 < len(words):
+                value, is_file, i = words[i + 1], True, i + 1
+            elif w.startswith("--") and "=" in w:
+                name, _, rest = w.partition("=")
+                value, is_file = (rest, False) if name in inline else (rest, True) if name in files else (None, False)
+            elif exe == "git" and re.match(r"^-[a-zA-Z]*m$", w) and i + 1 < len(words):
+                value, i = words[i + 1], i + 1
+            i += 1
+            if value is None:
+                continue
+            if is_file:
+                try:
+                    texts.append((Path(cwd or ".") / value).read_text(encoding="utf-8") if value != "-" else "")
+                except OSError:
+                    pass
+            elif "<<" not in value:
+                texts.append(value)
+    if matched:
+        texts += [m.group(3) for m in HEREDOC.finditer(command)]
+    return [t for t in texts if t.strip()]
+
+
+def guard_message(command: str, cwd: str | None) -> int:
+    texts = message_texts(command, cwd)
+    if not texts:
+        return 0
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import check  # noqa: E402
+
+        found = [f for text in texts for f in check.prose_findings("message.md", text) if f.checker in check.EDIT_GATES]
+    except Exception as exc:  # noqa: BLE001
+        print(f"ci-enforcement guard: message check failed to run ({exc!r}); command allowed, fix the checker.",
+              file=sys.stderr)
+        return 1
+    if not found:
+        return 0
+    print(block_message("guard.prose-message", found) + " Rewrite the commit, tag or PR text, then repeat the command.",
+          file=sys.stderr)
+    return 2
+
+
+# ---------------------------------------------------------------- files written through Bash
+
+STATE = Path(os.environ.get("PROSE_GUARD_STATE") or os.path.join(tempfile.gettempdir(), f"prose-guard-{os.getuid()}"))
+REWRITES = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?(?:checkout|switch|merge|pull|rebase|reset|stash|cherry-pick|restore|"
+                      r"revert|am|clone|apply|worktree\s+add)\b")
+READ_ONLY = re.compile(r"^\s*(?:ls|cat|echo|pwd|head|tail|wc|grep|rg|find|stat|file|which|diff|git\s+(?:status|diff|log|show|"
+                       r"fetch|branch|rev-parse|worktree|remote|config|ls-files|describe|merge-base|blame)|gh)\b")
+WRITES = re.compile(r">|\btee\b|\bsed\s+-i|\bmv\b|\bcp\b|\bpatch\b|\bcurl\b|\bwget\b")
+MAX_FILES, MAX_BYTES = 300, 512 * 1024
+
+
+def watches(command: str) -> bool:
+    if REWRITES.search(command):
+        return False
+    return not (READ_ONLY.match(command) and not WRITES.search(command))
+
+
+def bash_key(payload: dict) -> str:
+    raw = payload.get("tool_use_id") or (str(payload.get("session_id")) + str((payload.get("tool_input") or {}).get("command")))
+    return hashlib.sha1(str(raw).encode()).hexdigest()
+
+
+def run_git(root: str, *argv: str) -> str:
+    out = subprocess.run(["git", "-C", root, *argv], capture_output=True, text=True, timeout=20)
+    return out.stdout if out.returncode == 0 else ""
+
+
+def dirty_files(root: str, check) -> list[str]:
+    names = [n for n in run_git(root, "ls-files", "-m", "-o", "--exclude-standard", "-z").split("\0") if n]
+    keep = []
+    for name in names:
+        path = Path(root) / name
+        if check.scannable(name) and path.is_file() and path.stat().st_size <= MAX_BYTES:
+            keep.append(name)
+    return keep[:MAX_FILES]
+
+
+def read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def snapshot_before(payload: dict) -> None:
+    command = str((payload.get("tool_input") or {}).get("command", ""))
+    if not watches(command):
+        return
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import check  # noqa: E402
+
+    root = run_git(payload.get("cwd") or ".", "rev-parse", "--show-toplevel").strip()
+    if not root:
+        return
+    files = {name: read_text(Path(root) / name) for name in dirty_files(root, check)}
+    STATE.mkdir(parents=True, exist_ok=True)
+    (STATE / f"{bash_key(payload)}.json").write_text(json.dumps({"root": root, "files": files}), encoding="utf-8")
+
+
+def guard_bash_after(payload: dict) -> int:
+    marker = STATE / f"{bash_key(payload)}.json"
+    if not marker.is_file():
+        return 0
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import check  # noqa: E402
+
+        state = json.loads(marker.read_text(encoding="utf-8"))
+        marker.unlink(missing_ok=True)
+        root, before = state["root"], state["files"]
+        added = []
+        for name in sorted(set(before) | set(dirty_files(root, check))):
+            now = read_text(Path(root) / name)
+            then = before[name] if name in before else run_git(root, "show", f"HEAD:{name}")
+            if now != then:
+                added += [(name, f) for f in check.added_findings(name, then, now, markers=False)]
+    except Exception as exc:  # noqa: BLE001
+        print(f"ci-enforcement guard: Bash write check failed to run ({exc!r}); fix the checker.", file=sys.stderr)
+        return 1
+    if not added:
+        return 0
+    lines = [f"  {name}:{f.line} [{f.checker}] {f.message}" for name, f in added[:MAX_SHOWN]]
+    print("guard.prose-bash-write: this command left wording violations in files:\n" + "\n".join(lines)
+          + "\nRewrite the added text with the Edit tool to follow prose-and-wording (hard rules and Addendum A).",
+          file=sys.stderr)
+    return 2
+
+
+# ---------------------------------------------------------------- chat replies
+
+MAX_REPLY_BLOCKS = 2
+
+
+def guard_reply(payload: dict) -> int:
+    text = str(payload.get("last_assistant_message") or "")
+    counter = STATE / f"reply-{hashlib.sha1(str(payload.get('session_id')).encode()).hexdigest()}.count"
+    if len(text.split()) < 8:
+        return 0
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import check  # noqa: E402
+
+        found = [f for f in check.prose_findings("reply.md", text) if f.checker in check.EDIT_GATES]
+    except Exception as exc:  # noqa: BLE001
+        print(f"ci-enforcement guard: reply check failed to run ({exc!r}); fix the checker.", file=sys.stderr)
+        return 1
+    if not found:
+        counter.unlink(missing_ok=True)
+        return 0
+    tries = int(read_text(counter) or 0) if counter.is_file() else 0
+    if tries >= MAX_REPLY_BLOCKS:
+        counter.unlink(missing_ok=True)
+        print(json.dumps({"systemMessage": f"guard.prose-reply: the reply still has {len(found)} wording violation(s) after "
+                          f"{MAX_REPLY_BLOCKS} rewrites; stop allowed."}))
+        return 0
+    STATE.mkdir(parents=True, exist_ok=True)
+    counter.write_text(str(tries + 1), encoding="utf-8")
+    lines = text.splitlines()
+    shown = [f"  line {f.line} [{f.checker}] {f.message}\n    > {(lines[f.line - 1] if 0 < f.line <= len(lines) else '')[:140]}"
+             for f in found[:MAX_SHOWN]]
+    print("guard.prose-reply: the last reply breaks prose-and-wording:\n" + "\n".join(shown)
+          + "\nSend the same facts again as a corrected reply that follows the hard rules and Addendum A."
+          + " Begin with the corrected text and add no apology.", file=sys.stderr)
     return 2
 
 
@@ -314,14 +513,25 @@ def main() -> int:
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):
         return 0
-    if payload.get("tool_name") in EDIT_TOOLS:
+    event, tool = payload.get("hook_event_name") or "PreToolUse", payload.get("tool_name")
+    if event == "Stop":
+        return guard_reply(payload)
+    if event == "PostToolUse":
+        return guard_bash_after(payload) if tool == "Bash" else 0
+    if tool in EDIT_TOOLS:
         return guard_edit(payload)
-    if payload.get("tool_name") != "Bash":
+    if tool != "Bash":
         return 0
     command = str((payload.get("tool_input") or {}).get("command", ""))
     hits = check_command(command, payload.get("cwd"))
     if not hits:
-        return 0
+        code = guard_message(command, payload.get("cwd"))
+        if code == 0:
+            try:
+                snapshot_before(payload)
+            except Exception as exc:  # noqa: BLE001
+                print(f"ci-enforcement guard: snapshot failed ({exc!r}); Bash writes are unchecked.", file=sys.stderr)
+        return code
     lines = [f"{gid}: {what} ({GUARDS[gid]})" for gid, what in dict.fromkeys(hits)]
     print("ci-enforcement guard: blocked. " + "; ".join(lines)
           + ". Ask the user; do not work around the gate.", file=sys.stderr)

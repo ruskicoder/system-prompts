@@ -146,11 +146,15 @@ class EditGuardTests(unittest.TestCase):
         for name in ("data.json", "tests/fixtures/x.md", "node_modules/p/README.md", "packs/p/skills/s/SKILL.md"):
             self.assertEqual(call("Write", file_path=self.path(name), content=bad).returncode, 0, name)
 
-    def test_third_party_and_generated_text_is_exempt(self):
+    def test_existing_exempt_files_stay_exempt_new_markers_are_refused(self):
         third = f"---\norigin: third-party\n---\nInstall it {EM} then run it.\n"
         generated = f"<!-- Generated from skills/x.md. Edit the source file. -->\nInstall it {EM} run it.\n"
-        self.assertEqual(call("Write", file_path=self.path("t.md"), content=third).returncode, 0)
-        self.assertEqual(call("Write", file_path=self.path("g.md"), content=generated).returncode, 0)
+        for name, text in (("t.md", third), ("g.md", generated)):
+            target = self.path(name, text)
+            self.assertEqual(call("Write", file_path=target, content=text + "More text.\n").returncode, 0, name)
+            fresh = call("Write", file_path=self.path("new-" + name), content=text)
+            self.assertEqual(fresh.returncode, 2, fresh.stderr)
+            self.assertIn("prose.exemption-marker", fresh.stderr)
 
     def test_memory_folder_under_dot_claude_is_checked(self):
         out = call("Write", file_path=self.path(".claude/projects/p/memory/n.md"), content=f"Note {EM} fact.\n")
