@@ -1,0 +1,63 @@
+# The workflow builds the Rust port of the prose checker and runs the parity test against check.py.
+#
+# Safety properties to keep when editing the workflow:
+#   - The trigger is pull_request. The workflow does not use pull_request_target, so fork code runs without a write token.
+#   - The token is read-only through the permissions entry contents read, and the workflow references no secret.
+#   - The workflow pins the actions by full commit SHA and keeps the tag as a comment for humans.
+#   - Cargo runs with --locked, so the build reads only the versions in Cargo.lock.
+#
+# The parity test runs check.py and the Rust binary on the shared fixtures and fails on a difference in
+# finding ids, line numbers or exit codes. Python stays the source of truth.
+
+name: prose-checker-rust
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - ".github/workflows/prose-checker-rust.yml"
+      - "prompt-orchestrator/skills/ci-enforcement/**"
+      - "prompt-orchestrator/skills/human/scripts/banned_phrase_scan.py"
+      - "prompt-orchestrator/skills/human/scripts/_lang.py"
+      - "prompt-orchestrator/skills/concision-and-logic/scripts/draft_scan.py"
+      - "prompt-orchestrator/skills/no-ai-trailer/scripts/ai_trailer.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prose-checker-rust-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  rust-parity:
+    name: rust-parity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: prompt-orchestrator/skills/ci-enforcement/rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Toolchain versions
+        run: |
+          python3 --version
+          rustc --version
+          cargo --version
+
+      - name: Build the crate
+        run: cargo build --release --locked
+
+      - name: Parity test against check.py
+        run: cargo test --release --locked
+
+      - name: The binary reads the registry
+        run: ./target/release/prose-check rules

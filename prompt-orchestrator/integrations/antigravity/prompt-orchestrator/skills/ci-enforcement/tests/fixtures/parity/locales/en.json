@@ -1,0 +1,9 @@
+{
+  "title": "Settings",
+  "saved": "The settings are saved — try again later.",
+  "retry": "The handler is called for every result.",
+  "nested": {
+    "hint": "A cancel request ends the session.",
+    "list": ["Let's tag the release now", "short"]
+  }
+}

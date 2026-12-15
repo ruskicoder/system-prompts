@@ -254,6 +254,48 @@ For a harness repository like this one, `templates/ci-enforcement.yml` adds the 
 config and set the repository variable `CI_ENFORCEMENT_UI_CONFIG`. Branch protection is a hard stop
 for the leader.
 
+## Rust port of the prose checker
+
+The crate in `ci-enforcement/rust/` ports the prose checker for runners without Python. The binary `prose-check` mirrors the `check.py` subcommands `rules`, `prose` and `text`, including the `--added-only` mode of `prose`. The options, the output lines and the exit codes 0, 1 and 2 match. The subcommands `sweep`, `protection`, `attribution`, `commits`, `models`, `secrets`, `unicode` and `ui` stay in `check.py`, and the binary exits with code 2 for those subcommands.
+
+### Install steps
+
+1. Install the stable Rust toolchain with rustup.
+2. Build the binary from the repository root:
+
+```bash
+cargo build --release --locked --manifest-path skills/ci-enforcement/rust/Cargo.toml
+```
+
+3. Copy `skills/ci-enforcement/rust/target/release/prose-check` onto the runner path, or build the binary inside the job.
+4. Pass the registry with `--registry`. Without the option the binary reads `rules.yaml` from the folder above the crate.
+
+```bash
+prose-check --registry skills/ci-enforcement/rules.yaml prose --added-only --repo . --base origin/master --head HEAD
+```
+
+| check.py call | prose-check call |
+|---|---|
+| `check.py rules` | `prose-check rules` |
+| `check.py prose --repo . --base B --head H` | `prose-check prose --repo . --base B --head H` |
+| `check.py prose --added-only --base B --head H` | `prose-check prose --added-only --base B --head H` |
+| `check.py text FILE`, `text -`, `text --event EVENT.json` | `prose-check text FILE`, `text -`, `text --event EVENT.json` |
+
+### Parity rule
+
+Python stays the source of truth. The Rust binary prints the same finding ids, the same line numbers, the same messages and the same exit code as `check.py` for the same input. The Rust port treats a difference as a defect.
+
+- Changes to `addendum_a.py`, `check.py`, `ui_strings.py`, `rules.yaml` or the scanners in `human/scripts/banned_phrase_scan.py` and `concision-and-logic/scripts/draft_scan.py` land with the matching Rust change in the same pull request.
+- The parity test runs `check.py` and `prose-check` on the shared fixtures in `tests/fixtures/parity/` and fails on a difference. New detectors add a fixture line there.
+- The workflow `.github/workflows/prose-checker-rust.yml` builds the crate and runs the parity test on pull requests that touch the checker.
+- After a change to a phrase list in `banned_phrase_scan.py`, run `python3 -B skills/ci-enforcement/rust/gen_banned_data.py` to refresh `rust/src/banned_data.rs`.
+
+Run the parity test locally:
+
+```bash
+cargo test --release --locked --manifest-path skills/ci-enforcement/rust/Cargo.toml
+```
+
 ## Verification
 
 ```bash

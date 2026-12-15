@@ -1,0 +1,3 @@
+button: "The build is green — ship it."
+help: 'The handler logs the result: success or error.'
+plain: Let's tag the release now

@@ -1,0 +1,27 @@
+[package]
+name = "prose-check"
+version = "0.1.0"
+edition = "2021"
+description = "Rust port of the ci-enforcement prose checker (check.py rules, prose and text)"
+license = "MIT"
+publish = false
+
+[lib]
+name = "prose_check"
+path = "src/lib.rs"
+
+[[bin]]
+name = "prose-check"
+path = "src/main.rs"
+
+[dependencies]
+fancy-regex = "0.21"
+regex = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+toml = { version = "0.9", features = ["preserve_order"] }
+clap = { version = "4", features = ["derive"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
