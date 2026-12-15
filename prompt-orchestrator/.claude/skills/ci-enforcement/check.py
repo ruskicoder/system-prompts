@@ -38,6 +38,18 @@ HERE = Path(__file__).resolve().parent
 SKILLS = HERE.parent
 for sub in ("no-ai-trailer/scripts", "human/scripts", "concision-and-logic/scripts"):
     sys.path.insert(0, str(SKILLS / sub))
+sys.path.insert(0, str(HERE))
+
+import addendum_a  # noqa: E402
+
+# Rules the edit-time guard enforces on the text an edit adds: the four gate rules plus the
+# Addendum A detectors precise enough to block on. CI reports the Addendum A ids as advisories
+# because they would fail every pull request that touches an older file.
+EDIT_GATES = {
+    "prose.em-dash", "prose.en-dash-separator", "prose.banned-opener", "prose.banned-phrase",
+    "prose.spaced-dash", "prose.x-not-y", "prose.inline-list-colon", "prose.back-reference",
+    "prose.quantifier",
+}
 
 # Checker id -> (subcommand, what it reports). rules.yaml must name each one exactly once.
 CHECKERS = {
@@ -46,6 +58,12 @@ CHECKERS = {
     "prose.banned-opener": ("prose", "sentence opens with a banned opener"),
     "prose.banned-phrase": ("prose", "hard-severity phrase from banned_phrase_scan.py"),
     "prose.ai-tell": ("prose", "soft phrase or draft_scan.py tell (advisory)"),
+    "prose.spaced-dash": ("prose", "spaced hyphen used as a dash (Addendum A8)"),
+    "prose.x-not-y": ("prose", "X-not-Y contrast or two-beat antithesis (Addendum A7)"),
+    "prose.inline-list-colon": ("prose", "colon before an inline list (Addendum A1)"),
+    "prose.back-reference": ("prose", "it, they, them, this or that pointing at an earlier noun (Addendum A4)"),
+    "prose.quantifier": ("prose", "every, any, all, each, always or never as filler (Addendum A2)"),
+    "prose.sequence-word": ("prose", "then between subject and verb (Addendum A5)"),
     "attribution.commit": ("attribution", "AI attribution line in a commit message"),
     "attribution.pr": ("attribution", "AI attribution line in the PR title or body"),
     "commits.identity": ("commits", "author or committer not on the allowlist"),
@@ -239,13 +257,35 @@ def prose_findings(path: str, text: str) -> list[Finding]:
     masked = mask_prose(text)
     for number, line in enumerate(masked.splitlines(), start=1):
         scan = PLACEHOLDER_CELL.sub("| ", line) if line.lstrip().startswith("|") else line
-        if "—" in scan:
-            findings.append(Finding("prose.em-dash", path, "em dash: use a comma, a colon or two sentences", number))
-        if re.search(r"\s–\s|^–\s", scan):
-            findings.append(Finding("prose.en-dash-separator", path, "en dash used as a separator", number))
-        for m in OPENER_RE.finditer(scan):
-            findings.append(Finding("prose.banned-opener", path, f"banned opener {m.group(1)!r}", number))
+        findings += hard_line_findings(path, scan, number)
     findings += phrase_findings(path, text)
+    findings += [Finding(checker, path, message, number) for number, checker, message in addendum_a.scan(masked, text)]
+    return findings
+
+
+def hard_line_findings(path: str, scan: str, number: int) -> list[Finding]:
+    """The dash and opener rules on one line that is already masked."""
+    findings = []
+    if "—" in scan:
+        findings.append(Finding("prose.em-dash", path, "em dash: use a comma, a colon or two sentences", number))
+    if re.search(r"\s–\s|^–\s", scan):
+        findings.append(Finding("prose.en-dash-separator", path, "en dash used as a separator", number))
+    for m in OPENER_RE.finditer(scan):
+        findings.append(Finding("prose.banned-opener", path, f"banned opener {m.group(1)!r}", number))
+    return findings
+
+
+COMMENT_LINE = re.compile(r"^\s*(?:#(?!!)|//|/\*|\*|--|;)")
+
+
+def comment_findings(path: str, text: str) -> list[Finding]:
+    """Dash and opener rules on the comment lines of a code file; strings and code stay untouched."""
+    if front_matter(text).get("origin") == "third-party" or GENERATED.search(text[:800]):
+        return []
+    findings = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        if COMMENT_LINE.match(line):
+            findings += hard_line_findings(path, line, number)
     return findings
 
 

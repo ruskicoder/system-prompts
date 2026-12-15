@@ -57,7 +57,7 @@ A rule only a person or a model can judge (logic, tone, review) carries `checker
 | Subcommand | Gates | Advisory |
 |---|---|---|
 | `rules` | registry contract | |
-| `prose` | em dash, spaced en dash, banned opener, hard banned phrase | soft phrases, `draft_scan.py` tells |
+| `prose` | em dash, spaced en dash, banned opener, hard banned phrase | soft phrases, `draft_scan.py` tells, the Addendum A shapes (`prose.inline-list-colon`, `prose.quantifier`, `prose.back-reference`, `prose.sequence-word`, `prose.x-not-y`, `prose.spaced-dash`) |
 | `attribution` | AI attribution in commit messages, PR title and body | |
 | `commits` | author or committer not on the identity allowlist | |
 | `models` | model id not in `allowed-models.txt`; harness agent naming a model or an unknown tier | |
@@ -99,9 +99,35 @@ python3 -B skills/ci-enforcement/check.py models --root .
 | Owners | `templates/CODEOWNERS` | `.github/`, the checker and the registry need the owner's review |
 | Protection | `templates/branch-protection.json` | required check `ci-enforcement-gate`, `enforce_admins: true`, code owner review, no force push or deletion |
 | Identities | `templates/identities.txt` | author and committer allowlist for `check.py commits` |
-| Local guard | `guard.py` | Claude Code PreToolUse hook; refuses `gh pr merge --admin`, `--no-verify` and hook overrides, force pushes to or deletion of `main`, `master`, `release/*`, and `gh api` or `curl` writes to branch protection or rulesets |
+| Local guard | `guard.py` | Claude Code PreToolUse hook; refuses `gh pr merge --admin`, `--no-verify` and hook overrides, force pushes to or deletion of `main`, `master`, `release/*`, and `gh api` or `curl` writes to branch protection or rulesets. On Write, Edit and MultiEdit it refuses text that breaks prose-and-wording (see Edit-time prose guard) |
 
-Register the guard by merging `templates/claude-settings-hook.json` into `~/.claude/settings.json`.
+Register the guard by merging `templates/claude-settings-hook.json` into `~/.claude/settings.json`. The
+template holds two matchers, one for Bash and one for Write, Edit and MultiEdit.
+
+## Edit-time prose guard
+
+`guard.prose-edit` refuses a file edit before the edit happens. CI reviews a pull request afterwards and
+reports the Addendum A shapes as advisories, because older files would fail the pull requests that
+touch the files. The guard blocks only the text an edit adds.
+
+1. The guard rebuilds the file as the edit leaves the file (Write content, Edit or MultiEdit replacements).
+2. Then, the guard runs the prose checks on the rebuilt text and on the current file.
+3. A finding present only after the edit blocks the call with exit 2 and a message naming the line, the rule and the text.
+4. Lines that were already wrong stay as written. A changed line must be clean.
+
+| Files | Rules checked |
+|---|---|
+| `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` | Everything in `check.EDIT_GATES`: em dash, spaced en dash, banned opener, hard banned phrase, and the Addendum A shapes A1, A2, A4, A7 and A8 |
+| Code files (`.py`, `.js`, `.ts`, `.sh`, `.yml` and similar) | Em dash, spaced en dash and banned opener on comment lines |
+| Fixtures, vendored pack text, `node_modules`, generated files and `origin: third-party` files | Skipped |
+
+Text that must stay verbatim goes in a block quote or an inline code span, which the checker masks.
+Only `prose.quantifier` takes a waiver: a line that states a universal rule carries the token
+`prose-allow`. Dashes, openers and phrases take no waiver. A crash inside the checker prints a warning
+and allows the edit (exit 1), so a broken checker shows up and editing continues.
+
+Addendum A rules A3, A6 and A9 need a reader's judgment and have no detector (`prose.judgment`).
+
 Add protected branch globs with `CI_GUARD_PROTECTED` (comma separated).
 
 Branch protection is applied by the leader by hand. The agent never calls the protection or

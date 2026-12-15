@@ -9,6 +9,17 @@
             "command": "python3 ~/.claude/skills/ci-enforcement/guard.py"
           }
         ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/skills/ci-enforcement/guard.py",
+            "timeout": 10,
+            "statusMessage": "prose-gate: checking wording"
+          }
+        ]
       }
     ]
   }

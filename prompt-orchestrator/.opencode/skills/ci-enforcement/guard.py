@@ -9,6 +9,12 @@ why; exit 0 lets it run. Refuses:
     guard.force-push-protected  a force push to, or deletion of, a protected branch
     guard.protection-change     gh api (or curl to api.github.com) writing branch protection or rulesets
 
+It also checks Write, Edit and MultiEdit calls and refuses the edit when the text it adds breaks
+prose-and-wording (guard.prose-edit). The guard rebuilds the file as the edit would leave it and
+compares the findings with the file as it is now, so only new violations block; lines that were
+already wrong stay untouched. Prose files get every rule in check.EDIT_GATES; code files get the
+dash and opener rules on comment lines.
+
 Protected branches: main, master, release/* and any glob in CI_GUARD_PROTECTED (comma separated).
 Compound commands (&&, ||, ;, |) and `bash -c "..."` are split and each part is checked.
 Standard library only. Model: skills/no-ai-trailer/scripts/guard.py.
@@ -16,6 +22,7 @@ Standard library only. Model: skills/no-ai-trailer/scripts/guard.py.
 
 from __future__ import annotations
 
+import collections
 import fnmatch
 import json
 import os
@@ -23,13 +30,21 @@ import re
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 GUARDS = {
     "guard.admin-merge": "gh pr merge --admin bypasses branch protection",
     "guard.no-verify": "skipping git hooks bypasses the commit checks",
     "guard.force-push-protected": "force-pushing to or deleting a protected branch rewrites shared history",
     "guard.protection-change": "changing branch protection or rulesets lifts the gate",
+    "guard.prose-edit": "an edit that adds text breaking prose-and-wording",
 }
+EDIT_TOOLS = {"Write", "Edit", "MultiEdit"}
+CODE_SUFFIXES = {
+    ".py", ".js", ".cjs", ".mjs", ".ts", ".tsx", ".jsx", ".sh", ".bash", ".zsh", ".rb", ".go", ".rs", ".java",
+    ".kt", ".swift", ".c", ".h", ".cpp", ".cs", ".php", ".sql", ".yml", ".yaml", ".toml", ".ps1", ".lua",
+}
+MAX_SHOWN = 12
 OPERATORS = {"&&", "||", ";", "|", "&", "\n"}
 WRAPPERS = {"sudo", "env", "command", "time", "nohup", "exec", "xargs"}
 SHELLS = {"sh", "bash", "zsh", "dash"}
@@ -213,11 +228,94 @@ def check_command(command: str, cwd: str | None = None, depth: int = 0) -> list[
     return hits
 
 
+def proposed_texts(payload: dict) -> tuple[str, str, str] | None:
+    """(path, text now, text after the edit) for a Write, Edit or MultiEdit call, or None.
+
+    None means the call cannot be rebuilt (unreadable file, old_string absent); the tool reports
+    that failure itself, so the guard stays out of the way.
+    """
+    tool, data = payload.get("tool_name"), payload.get("tool_input") or {}
+    path = data.get("file_path")
+    if not path:
+        return None
+    try:
+        before = Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        before = ""
+    except (OSError, UnicodeDecodeError):
+        return None
+    if tool == "Write":
+        return path, before, str(data.get("content", ""))
+    after = before
+    for edit in (data.get("edits") or []) if tool == "MultiEdit" else [data]:
+        old, new = str(edit.get("old_string", "")), str(edit.get("new_string", ""))
+        if not old or old not in after:
+            return None
+        after = after.replace(old, new) if edit.get("replace_all") else after.replace(old, new, 1)
+    return path, before, after
+
+
+def new_violations(path: str, before: str, after: str) -> list[tuple[int, str, str, str]]:
+    """(line, rule id, message, line text) for findings the edit adds; older ones are ignored."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import check  # noqa: E402
+
+    suffix = Path(path).suffix.lower()
+    excludes = [p for p in check.DEFAULT_EXCLUDES if ".claude" not in p and "CHANGELOG" not in p]
+    if suffix in check.PROSE_SUFFIXES:
+        scan = check.prose_findings
+    elif suffix in CODE_SUFFIXES:
+        scan = check.comment_findings
+    else:
+        return []
+    if check.excluded(path, excludes):
+        return []
+
+    def keyed(text: str) -> list[tuple[tuple[str, str, str], int]]:
+        lines = text.splitlines()
+        return [((f.checker, f.message, lines[f.line - 1].strip() if 0 < f.line <= len(lines) else ""), f.line)
+                for f in scan(path, text) if f.checker in check.EDIT_GATES]
+
+    known = collections.Counter(key for key, _ in keyed(before))
+    added = []
+    for key, line in keyed(after):
+        if known[key] > 0:
+            known[key] -= 1
+        else:
+            added.append((line, key[0], key[1], key[2]))
+    return added
+
+
+def guard_edit(payload: dict) -> int:
+    rebuilt = proposed_texts(payload)
+    if rebuilt is None:
+        return 0
+    path, before, after = rebuilt
+    try:
+        added = new_violations(path, before, after)
+    except Exception as exc:  # noqa: BLE001
+        print(f"ci-enforcement guard: prose check failed to run ({exc!r}); edit allowed, fix the checker.",
+              file=sys.stderr)
+        return 1
+    if not added:
+        return 0
+    shown = [f"  line {line} [{rule}] {message}\n    > {text[:140]}" for line, rule, message, text in added[:MAX_SHOWN]]
+    more = f"\n  ... and {len(added) - MAX_SHOWN} more" if len(added) > MAX_SHOWN else ""
+    print(f"guard.prose-edit: blocked. This edit adds {len(added)} wording violation(s) to {path}:\n"
+          + "\n".join(shown) + more
+          + "\nRewrite the added text to follow prose-and-wording (hard rules and Addendum A), then repeat the edit."
+          + " Only prose.quantifier takes a waiver: put `prose-allow` on a line that states a universal rule."
+          + " Quote text in a block quote or an inline code span when it must stay verbatim.", file=sys.stderr)
+    return 2
+
+
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):
         return 0
+    if payload.get("tool_name") in EDIT_TOOLS:
+        return guard_edit(payload)
     if payload.get("tool_name") != "Bash":
         return 0
     command = str((payload.get("tool_input") or {}).get("command", ""))
