@@ -426,6 +426,26 @@ def read_text(path: Path) -> str:
         return ""
 
 
+CD_TARGET = re.compile(r"\bcd\s+(?:--\s+)?(['\"]?)([^\s;&|'\"]+)\1")
+ABS_PATH = re.compile(r"(?<![\w.])(/[\w.@%+~=,-]+(?:/[\w.@%+~=,-]+)*)")
+MAX_ROOTS = 4
+
+
+def command_roots(command: str, cwd: str | None) -> list[str]:
+    """Git repositories a command may write into: the working directory, `cd` targets and absolute paths."""
+    base = Path(cwd or ".")
+    spots = [base] + [(base / os.path.expanduser(m.group(2))) for m in CD_TARGET.finditer(command)]
+    spots += [Path(m.group(1)).parent for m in ABS_PATH.finditer(command)]
+    roots: list[str] = []
+    for spot in spots:
+        while not spot.is_dir() and spot != spot.parent:
+            spot = spot.parent
+        top = run_git(str(spot), "rev-parse", "--show-toplevel").strip() if spot.is_dir() else ""
+        if top and top not in roots:
+            roots.append(top)
+    return roots[:MAX_ROOTS]
+
+
 def snapshot_before(payload: dict) -> None:
     command = str((payload.get("tool_input") or {}).get("command", ""))
     if not watches(command):
@@ -433,12 +453,11 @@ def snapshot_before(payload: dict) -> None:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import check  # noqa: E402
 
-    root = run_git(payload.get("cwd") or ".", "rev-parse", "--show-toplevel").strip()
-    if not root:
-        return
-    files = {name: read_text(Path(root) / name) for name in dirty_files(root, check)}
-    STATE.mkdir(parents=True, exist_ok=True)
-    (STATE / f"{bash_key(payload)}.json").write_text(json.dumps({"root": root, "files": files}), encoding="utf-8")
+    roots = {root: {name: read_text(Path(root) / name) for name in dirty_files(root, check)}
+             for root in command_roots(command, payload.get("cwd"))}
+    if roots:
+        STATE.mkdir(parents=True, exist_ok=True)
+        (STATE / f"{bash_key(payload)}.json").write_text(json.dumps({"roots": roots}), encoding="utf-8")
 
 
 def guard_bash_after(payload: dict) -> int:
@@ -451,13 +470,13 @@ def guard_bash_after(payload: dict) -> int:
 
         state = json.loads(marker.read_text(encoding="utf-8"))
         marker.unlink(missing_ok=True)
-        root, before = state["root"], state["files"]
         added = []
-        for name in sorted(set(before) | set(dirty_files(root, check))):
-            now = read_text(Path(root) / name)
-            then = before[name] if name in before else run_git(root, "show", f"HEAD:{name}")
-            if now != then:
-                added += [(name, f) for f in check.added_findings(name, then, now, markers=False)]
+        for root, before in state["roots"].items():
+            for name in sorted(set(before) | set(dirty_files(root, check))):
+                now = read_text(Path(root) / name)
+                then = before[name] if name in before else run_git(root, "show", f"HEAD:{name}")
+                if now != then:
+                    added += [(f"{root}/{name}", f) for f in check.added_findings(name, then, now, markers=False)]
     except Exception as exc:  # noqa: BLE001
         print(f"ci-enforcement guard: Bash write check failed to run ({exc!r}); fix the checker.", file=sys.stderr)
         return 1

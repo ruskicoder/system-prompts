@@ -147,6 +147,19 @@ class BashGateTests(unittest.TestCase):
             self.assertIn("old.md", out.stderr)
             self.assertNotIn("Old line", out.stderr)
 
+    def test_cd_target_and_absolute_paths_find_the_repository(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as state:
+            subprocess.run(["git", "-C", tmp, "init", "-q"], check=True, capture_output=True)
+            env = {"PROSE_GUARD_STATE": state}
+            command = f"cd {tmp} && printf 'The rule is loaded {EM} verify.\\n' > note.md"
+            pre = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
+                   "cwd": "/", "tool_use_id": "t2", "session_id": "s"}
+            self.assertEqual(call(pre, env).returncode, 0)
+            Path(tmp, "note.md").write_text(f"The rule is loaded {EM} verify.\n", encoding="utf-8")
+            out = call({**pre, "hook_event_name": "PostToolUse", "tool_response": {}}, env)
+            self.assertEqual(out.returncode, 2, out.stderr)
+            self.assertIn("note.md", out.stderr)
+
     def test_git_history_commands_are_not_watched(self):
         self.assertFalse(guard.watches("git merge origin/master"))
         self.assertFalse(guard.watches("ls -la"))
