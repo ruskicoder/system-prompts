@@ -276,6 +276,29 @@ class PreservationTests(unittest.TestCase):
         self.assertTrue(rewrite.preserved(original, fixed)[0])
 
 
+class ColonQuantifierAndLongLineTests(unittest.TestCase):
+    def test_colon_starts_a_list_only_at_the_line_end(self):
+        flagged = lambda t: [c for c, _ in addendum_a.scan_line(t, t)]  # noqa: E731
+        self.assertEqual([], flagged("The items apply:"))
+        self.assertEqual([], flagged("At 10:30 the job runs."))
+        self.assertIn("prose.inline-list-colon", flagged("Rule: the worker stops."))
+        self.assertEqual([], flagged("fix(ci-enforcement): accept more rewrites"))
+
+    def test_a_number_after_every_is_a_frequency(self):
+        flagged = lambda t: [c for c, _ in addendum_a.scan_line(t, t)]  # noqa: E731
+        self.assertNotIn("prose.quantifier", flagged("The job runs every 10 seconds."))
+        self.assertNotIn("prose.quantifier", flagged("The job runs every two hours."))
+        self.assertIn("prose.quantifier", flagged("The job runs every result."))
+
+    def test_long_lines_scan_in_bounded_time(self):
+        import time
+
+        for line in ("<div class=x " * 60000, "[a](b " * 80000, "alpha beta " * 100000):
+            started = time.time()
+            check.scan_any("long.md", line)
+            self.assertLess(time.time() - started, 15)
+
+
 class OpeningArticleTests(unittest.TestCase):
     def test_sentence_openers_a_and_an_are_flagged(self):
         flagged = lambda t: [c for c, _ in addendum_a.scan_line(t, t)]  # noqa: E731

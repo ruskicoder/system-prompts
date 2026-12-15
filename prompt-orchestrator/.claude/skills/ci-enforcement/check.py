@@ -65,7 +65,7 @@ CHECKERS = {
     "prose.ai-tell": ("prose", "soft phrase or draft_scan.py tell (advisory)"),
     "prose.spaced-dash": ("prose", "spaced hyphen used as a dash (Addendum A8)"),
     "prose.x-not-y": ("prose", "X-not-Y contrast or two-beat antithesis (Addendum A7)"),
-    "prose.inline-list-colon": ("prose", "colon before an inline list (Addendum A1)"),
+    "prose.inline-list-colon": ("prose", "colon inside a sentence (Addendum A1)"),
     "prose.opening-article": ("prose", "sentence opening with A or An for a known item (Addendum A6)"),
     "prose.back-reference": ("prose", "it, they, them, this or that pointing at an earlier noun (Addendum A4)"),
     "prose.quantifier": ("prose", "every, any, all, each, always or never as filler (Addendum A2)"),

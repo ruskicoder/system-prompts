@@ -5,7 +5,7 @@ check.py feeds each detector one masked prose line (code, quotes and comments al
 detectors are heuristics: they find the shapes the addendum names and never judge meaning. Rules A3,
 A6 and A9 need a reader's judgment and have no detector.
 
-    prose.inline-list-colon  A1  colon that introduces an inline list
+    prose.inline-list-colon  A1  colon inside a sentence (a colon at the end of a line may start a list)
     prose.quantifier         A2  every, any, all, each, always, never
     prose.back-reference     A4  it, they, them, this or that pointing at an earlier noun
     prose.sequence-word      A5  "then" between subject and verb (advisory)
@@ -27,10 +27,12 @@ WAIVABLE = {"prose.quantifier"}
 
 LIST_MARKER = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 URL = re.compile(r"https?://\S+|www\.\S+")
-LINK_TARGET = re.compile(r"\]\([^)]*\)")
-HTML_TAG = re.compile(r"</?[A-Za-z][^>]*>")
+LINK_TARGET = re.compile(r"\]\([^)]{0,500}\)")
+HTML_TAG = re.compile(r"</?[A-Za-z][^>]{0,300}>")
 
-QUANTIFIER = re.compile(r"(?<![\w-])(every|any|all|each|always|never)(?![\w-])", re.IGNORECASE)
+NUMBER_WORD = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|other)\b"
+QUANTIFIER = re.compile(
+    rf"(?<![\w-])(every(?!\s+{NUMBER_WORD})|any|all|each|always|never)(?![\w-])", re.IGNORECASE)
 SENTENCE_START = r"(?:^|[.!?]\s+)"
 PRONOUN_START = re.compile(SENTENCE_START + r"(?:It(?!\s+(?:is|was)\s+\w+\s+(?:that|to)\b)|They|These|Those)\b")
 DEMONSTRATIVE_START = re.compile(
@@ -60,9 +62,9 @@ PRECISION = re.compile(
     r"files?\b|tokens?\b|bytes\b|KB\b|MB\b|GB\b)|\b[0-9a-f]{7,40}\b(?<![0-9]{7})", re.IGNORECASE)
 EVIDENCE = re.compile(r"`|https?://|\((?:unverified|untested|needs check|measured)\)|\b(?:measured|counted|ran|reported by)\b", re.IGNORECASE)
 SPACED_DASH = re.compile(r"(\S) (?:-|--) (\S)")
-INLINE_LIST = re.compile(
-    r"^[^:]*\S:\s+(?:[^,;:.]{1,60},\s+){1,}[^,;:.]{1,60}\s+(?:and|or)\s+\S|"
-    r"^[^:]*\S:\s+[^,;:.]{1,60},\s+[^,;:.]{1,60},\s+[^,;:.]{1,60}")
+CONVENTIONAL_PREFIX = re.compile(
+    r"^(?:feat|fix|chore|docs|style|refactor|perf|test|build|ci|revert|merge|release)(?:\([^)]{0,40}\))?!?:[ \t]+")
+INLINE_COLON = re.compile(r"(?<=[\w)\]\"'’*]):[ \t]+(?=\S)")
 SEQUENCE = re.compile(r"(?<![,;:.!?]\s)(?<![,;:.!?])\b(?!and\b|if\b|but\b|or\b|so\b|when\b|just\b|back\b)(\w+)\s+then\s+[a-z]+s\b")
 
 
@@ -78,8 +80,32 @@ def clean(line: str) -> str:
 OPEN_ARTICLE = re.compile(r"(?:^[\s>*+\-\d.)]*|[.!?]\s+)(?:A|An)\s+(?!(?:and|or|to|is|as|in|of|if|few|lot|bit|couple|number|pair|set)\b)[a-z]")
 
 
+LONG_LINE = 2000
+
+
+def chunks(text: str, size: int = LONG_LINE) -> list[str]:
+    """Split a long line at spaces so each regex pass works on a bounded slice."""
+    out, start = [], 0
+    while len(text) - start > size:
+        cut = text.rfind(" ", start, start + size)
+        cut = start + size if cut <= start else cut
+        out.append(text[start:cut])
+        start = cut
+    out.append(text[start:])
+    return out
+
+
 def scan_line(line: str, raw: str = "") -> list[tuple[str, str]]:
-    """Return (checker id, message) pairs for one masked line. `raw` is the unmasked line."""
+    """Return (checker id, message) pairs for one masked line. `raw` is the unmasked line.
+
+    A line over LONG_LINE characters is scanned in slices, so the time stays linear in the line length.
+    """
+    if len(line) > LONG_LINE:
+        seen: dict[str, str] = {}
+        for piece in chunks(line):
+            for checker, message in scan_line(piece, piece if WAIVER not in raw else piece + WAIVER):
+                seen.setdefault(checker, message)
+        return list(seen.items())
     stripped = line.strip()
     if not stripped or stripped.startswith("|") or re.match(r"^#{1,6}\s", stripped):
         return []
@@ -92,9 +118,9 @@ def scan_line(line: str, raw: str = "") -> list[tuple[str, str]]:
         break
     if COMMA_NOT.search(text) or TWO_BEAT.search(text) or CROSS_BEAT.search(text) or NOT_JUST.search(text):
         hits.append(("prose.x-not-y", "X-not-Y contrast: state the positive fact only"))
-    if INLINE_LIST.search(text):
+    if INLINE_COLON.search(CONVENTIONAL_PREFIX.sub("", text)):
         hits.append(("prose.inline-list-colon",
-                     "colon before an inline list: put the items first as a condition, then the main clause"))
+                     "colon inside a sentence: write the sentence with and, or and other linking words; end a line with the colon only to start a bullet list"))
     if (PRONOUN_START.search(text) or DEMONSTRATIVE_START.search(text) or PRONOUN_MID.search(text)
             or IT_MID.search(text)):
         hits.append(("prose.back-reference", "back-reference pronoun: repeat the noun or merge the verbs"))

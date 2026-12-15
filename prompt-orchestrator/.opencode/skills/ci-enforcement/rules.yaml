@@ -64,7 +64,7 @@ rules:
     runs: "ci"
     layer: "merge"
   - id: "prose.inline-list-colon"
-    rule: "Addendum A1: no colon introduces an inline list; put the items first as a condition."
+    rule: "Addendum A1: the colon only ends a line that starts a bullet list; no colon inside a sentence."
     source: "skills/prose-and-wording.md"
     checker: "check.py prose.inline-list-colon"
     scope: "prose"

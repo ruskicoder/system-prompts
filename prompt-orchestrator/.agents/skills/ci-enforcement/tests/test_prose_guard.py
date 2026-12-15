@@ -23,6 +23,7 @@ DETECTED = {
     "prose.inline-list-colon": [
         "Response data is generated once, for the session: success, error and timeout.",
         "Base class of the workers: lifecycle, callback and thread posting.",
+        "Note: the worker restarts.",
     ],
     "prose.quantifier": ["The handler is called for every result.", "The worker never stops."],
     "prose.back-reference": [
