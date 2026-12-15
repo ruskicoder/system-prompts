@@ -29,6 +29,7 @@ HOOK_MARK = "# prompt-orchestrator-harness ci-install"
 STYLE_RULES = ("prose.em-dash", "prose.en-dash-separator", "prose.banned-opener", "prose.banned-phrase")
 BUNDLE = {  # source path under the skills folder -> path under .harness/ci/
     "ci-enforcement/check.py": "ci-enforcement/check.py",
+    "ci-enforcement/addendum_a.py": "ci-enforcement/addendum_a.py",
     "ci-enforcement/guard.py": "ci-enforcement/guard.py",
     "ci-enforcement/allowed-models.txt": "ci-enforcement/allowed-models.txt",
     "no-ai-trailer/scripts/ai_trailer.py": "no-ai-trailer/scripts/ai_trailer.py",

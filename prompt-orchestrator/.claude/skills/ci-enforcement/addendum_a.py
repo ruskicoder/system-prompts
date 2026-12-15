@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Line detectors for the sentence-level rules of prose-and-wording Addendum A. Standard library only.
+
+check.py feeds each detector one masked prose line (code, quotes and comments already blanked). The
+detectors are heuristics: they find the shapes the addendum names and never judge meaning. Rules A3,
+A6 and A9 need a reader's judgment and have no detector.
+
+    prose.inline-list-colon  A1  colon that introduces an inline list
+    prose.quantifier         A2  every, any, all, each, always, never
+    prose.back-reference     A4  it, they, them, this or that pointing at an earlier noun
+    prose.sequence-word      A5  "then" between subject and verb (advisory)
+    prose.x-not-y            A7  ", not Y" contrast and two-beat antithesis
+    prose.spaced-dash        A8  " - " used as a dash (a numeric range stays)
+
+A line that states a universal rule carries the token `prose-allow` anywhere on it; only
+prose.quantifier honours that waiver.
+"""
+
+from __future__ import annotations
+
+import re
+
+WAIVER = "prose-allow"
+WAIVABLE = {"prose.quantifier"}
+
+LIST_MARKER = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+URL = re.compile(r"https?://\S+|www\.\S+")
+LINK_TARGET = re.compile(r"\]\([^)]*\)")
+HTML_TAG = re.compile(r"</?[A-Za-z][^>]*>")
+
+QUANTIFIER = re.compile(r"(?<![\w-])(every|any|all|each|always|never)(?![\w-])", re.IGNORECASE)
+SENTENCE_START = r"(?:^|[.!?]\s+)"
+PRONOUN_START = re.compile(SENTENCE_START + r"(?:It(?!\s+(?:is|was)\s+\w+\s+(?:that|to)\b)|They|These|Those)\b")
+DEMONSTRATIVE_START = re.compile(
+    SENTENCE_START + r"(This|That)\s+(?:is|was|means|will|can|could|should|must|may|might|has|have|does|did|"
+    r"causes|lets|makes|allows|ensures|keeps|gives|takes|runs|reads|writes|returns|happens|fails|works)\b")
+PRONOUN_MID = re.compile(r"(?<![\w'’-])(them|they|themselves)(?![\w'’-])")
+IT_MID = re.compile(
+    r"(?<![\w'’-])it(?![\w'’-])(?!\s+(?:is|was|takes|depends|matters|seems|appears|looks|does\s+not\s+matter)\b)")
+COMMA_NOT = re.compile(r",\s+not\s+(?!only\b)\w", re.IGNORECASE)
+TWO_BEAT = re.compile(
+    r"\b(?:is|are|was|were|does|do|did)\s+not\s+(?:a|an|the|just|merely|simply)?\s*[^.;!?]{1,50}[,;]\s+"
+    r"(?:but|it\s+is|it's|it\s+was|this\s+is|they\s+are)\b|"
+    r"\b(?:isn't|aren't|wasn't|weren't|doesn't|don't|didn't)\s+(?:a|an|the|just|merely|simply)?\s*"
+    r"[^.;!?]{1,50}[,;]\s+(?:but|it's|it\s+is|this\s+is|they're)\b", re.IGNORECASE)
+SPACED_DASH = re.compile(r"(\S) (?:-|--) (\S)")
+INLINE_LIST = re.compile(
+    r"^[^:]*\S:\s+(?:[^,;:.]{1,60},\s+){1,}[^,;:.]{1,60}\s+(?:and|or)\s+\S|"
+    r"^[^:]*\S:\s+[^,;:.]{1,60},\s+[^,;:.]{1,60},\s+[^,;:.]{1,60}")
+SEQUENCE = re.compile(r"(?<![,;:.!?]\s)(?<![,;:.!?])\b(?!and\b|if\b|but\b|or\b|so\b|when\b|just\b|back\b)(\w+)\s+then\s+[a-z]+s\b")
+
+
+def clean(line: str) -> str:
+    """Drop list markers, emphasis marks, link targets, URLs and HTML tags before matching."""
+    text = LIST_MARKER.sub("", line)
+    text = LINK_TARGET.sub("]", text)
+    text = URL.sub(" ", text)
+    text = HTML_TAG.sub(" ", text)
+    return text.replace("**", "").replace("__", "").strip()
+
+
+def scan_line(line: str, raw: str = "") -> list[tuple[str, str]]:
+    """Return (checker id, message) pairs for one masked line. `raw` is the unmasked line."""
+    stripped = line.strip()
+    if not stripped or stripped.startswith("|") or re.match(r"^#{1,6}\s", stripped):
+        return []
+    text = clean(line)
+    hits: list[tuple[str, str]] = []
+    for m in SPACED_DASH.finditer(text):
+        if m.group(1)[-1].isdigit() and m.group(2)[0].isdigit():
+            continue
+        hits.append(("prose.spaced-dash", "spaced hyphen used as a dash: use a comma, a period or parentheses"))
+        break
+    if COMMA_NOT.search(text) or TWO_BEAT.search(text):
+        hits.append(("prose.x-not-y", "X-not-Y contrast: state the positive fact only"))
+    if INLINE_LIST.search(text):
+        hits.append(("prose.inline-list-colon",
+                     "colon before an inline list: put the items first as a condition, then the main clause"))
+    if (PRONOUN_START.search(text) or DEMONSTRATIVE_START.search(text) or PRONOUN_MID.search(text)
+            or IT_MID.search(text)):
+        hits.append(("prose.back-reference", "back-reference pronoun: repeat the noun or merge the verbs"))
+    m = QUANTIFIER.search(text)
+    if m and WAIVER not in (raw or line):
+        hits.append(("prose.quantifier",
+                     f"sweeping quantifier {m.group(1)!r}: name the items, or mark a stated universal rule with {WAIVER}"))
+    if SEQUENCE.search(text):
+        hits.append(("prose.sequence-word", "sequence word inside the sentence: write 'Then,' at the start"))
+    return hits
+
+
+def skip_front_matter(lines: list[str]) -> int:
+    """Index of the first line after a leading YAML block, or 0 when there is none."""
+    if lines and lines[0].strip() == "---":
+        for i in range(1, len(lines)):
+            if lines[i].strip() == "---":
+                return i + 1
+    return 0
+
+
+def scan(masked: str, raw: str) -> list[tuple[int, str, str]]:
+    """Return (line number, checker id, message) for every hit in a masked document."""
+    masked_lines, raw_lines = masked.splitlines(), raw.splitlines()
+    start = skip_front_matter(raw_lines)
+    out = []
+    for i in range(start, len(masked_lines)):
+        original = raw_lines[i] if i < len(raw_lines) else ""
+        for checker, message in scan_line(masked_lines[i], original):
+            out.append((i + 1, checker, message))
+    return out

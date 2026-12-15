@@ -136,6 +136,13 @@ Bring a file to these conventions when you edit it for another reason. Do not
 open a separate rewrite pass for a file you are not otherwise touching, unless
 the user asks for exactly that.
 
+## Enforcement
+
+The edit guard (rule `guard.prose-edit`, described in `skills/ci-enforcement.md`) refuses a Write, Edit or
+MultiEdit that adds an em dash, a spaced en dash, a banned opener or phrase, or an Addendum A1, A2, A4, A7
+or A8 shape. Rewrite the added text and repeat the edit. Chat replies carry no hook yet, so the self-check
+at the end of Addendum A stays the only check on replies.
+
 ## Checking
 
 Repositories that carry the source convention run:
@@ -173,7 +180,7 @@ After:  Base class of the workers (lifecycle, callback and thread posting).
 
 ### A2. No sweeping quantifiers
 Do not write "every", "any", "all", "each", "always", "never" as filler. Name the items instead.
-Keep the quantifier only when the source states a universal rule, and keep it exactly in that case.
+Keep the quantifier only when the source states a universal rule, and keep the quantifier exactly in that case. Mark that line with `prose-allow` so the edit guard accepts the line.
 
 Before: The handler is called for every result.
 After:  The handler is called for success, error and timeout.
