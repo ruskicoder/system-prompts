@@ -222,6 +222,40 @@ class DisplayHookTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (0, ""))
 
 
+class BlockTests(unittest.TestCase):
+    def test_split_blocks_keeps_a_fence_whole(self):
+        import rewrite
+
+        text = "First block.\n\n```\ncode\n\nmore code\n```\n\nLast block."
+        spans = rewrite.split_blocks(text)
+        lines = text.split("\n")
+        self.assertEqual(["\n".join(lines[a:b]) for a, b in spans],
+                         ["First block.", "```\ncode\n\nmore code\n```", "Last block."])
+
+    def test_only_flagged_blocks_are_rewritten(self):
+        import rewrite
+
+        calls = []
+
+        def fake(prompt, timeout):
+            calls.append(prompt)
+            return "The rule is loaded. Verify that the rule drops traffic."
+
+        original = rewrite.call_model
+        rewrite.call_model = fake
+        try:
+            text = f"On Monday, the job runs and posts the summary.\n\nThe rule is loaded {EM} verify that it drops traffic.\n\n```\nx {EM} y\n```"
+            findings = lambda t: [(f.line, f.checker, f.message) for f in check.prose_findings("r.md", t)  # noqa: E731
+                                  if f.checker in check.EDIT_GATES]
+            shown, outcome = rewrite.rewrite_blocks(text, findings)
+        finally:
+            rewrite.call_model = original
+        self.assertEqual(outcome, "rewritten")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(shown, text.replace(f"The rule is loaded {EM} verify that it drops traffic.",
+                                             "The rule is loaded. Verify that the rule drops traffic."))
+
+
 class PreservationTests(unittest.TestCase):
     def test_word_drift_and_structure_checks(self):
         import rewrite

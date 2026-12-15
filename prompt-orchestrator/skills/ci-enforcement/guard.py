@@ -526,7 +526,7 @@ def guard_display(payload: dict) -> int:
         import check  # noqa: E402
         import rewrite  # noqa: E402
 
-        shown, outcome = rewrite.rewrite(text, lambda t: gate_findings(check, t))
+        shown, outcome = rewrite.rewrite_blocks(text, lambda t: gate_findings(check, t))
     except Exception as exc:  # noqa: BLE001
         print(f"ci-enforcement guard: display rewrite failed to run ({exc!r}); original text shown.", file=sys.stderr)
         return 0

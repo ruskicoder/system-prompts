@@ -166,14 +166,16 @@ message with the full text (`delta`), and the stdout field `displayContent` repl
 transcript and the main model keep the original, so no turn repeats and no context grows.
 
 1. The hook checks the text with `check.EDIT_GATES`. A clean reply passes with no model call.
-2. A reply with findings goes to a small model through `claude -p` with the findings listed, using the signed-in login.
+2. The hook splits the reply into paragraphs and keeps code fences whole. Paragraphs with findings go to a
+   small model through `claude -p`, in parallel, with the findings listed, using the signed-in login. Clean
+   paragraphs and code fences stay as written.
 3. `rewrite.py` validates the result. Code spans, URLs, numbers and paths stay. The markdown structure and the
    length stay. The content words change under a bound, and no gate finding is left. The hook tries twice.
-4. A rewrite that passes is shown. A failed rewrite leaves the original on screen, and the outcome is logged
-   to `display.log` in the guard state folder.
+4. A paragraph rewrite that passes is shown. A failed rewrite leaves the original paragraph on screen, and the
+   outcome is logged to `display.log` in the guard state folder.
 
 The nested `claude -p` call sets `CLAUDE_PROSE_REWRITE=1` and loads no settings, so the guard skips itself
-there. A rewrite takes about 5 seconds with `--effort low`, and the hook has a 60 second timeout.
+there. A paragraph rewrite takes about 5 seconds with `--effort low`, and the hook has a 60 second timeout.
 
 ### Judge
 

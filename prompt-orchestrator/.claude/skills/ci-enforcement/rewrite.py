@@ -19,6 +19,7 @@ the nested call so the guard skips its own hooks there.
 from __future__ import annotations
 
 import collections
+import concurrent.futures
 import os
 import re
 import shutil
@@ -121,3 +122,49 @@ def rewrite(text: str, findings_of: Callable[[str], list[tuple[int, str, str]]],
             return candidate, "rewritten"
         outcome, findings, base = f"rejected: {len(left)} finding(s) left", left, candidate
     return None, outcome
+
+
+def split_blocks(text: str) -> list[tuple[int, int]]:
+    """Line spans (start, end exclusive) of blank-line separated blocks; a code fence stays in one block."""
+    lines = text.split("\n")
+    spans, start, fenced = [], None, False
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+            if start is None:
+                start = i
+            continue
+        if not fenced and not line.strip():
+            if start is not None:
+                spans.append((start, i))
+                start = None
+        elif start is None:
+            start = i
+    if start is not None:
+        spans.append((start, len(lines)))
+    return spans
+
+
+def rewrite_blocks(text: str, findings_of: Callable[[str], list[tuple[int, str, str]]], workers: int = 4,
+                   attempts: int = 2, timeout: int = 40) -> tuple[str | None, str]:
+    """Rewrite only the blocks that carry findings, in parallel; a block that fails validation stays as written."""
+    lines = text.split("\n")
+    spans = split_blocks(text)
+    jobs = {}
+    for span in spans:
+        block = "\n".join(lines[span[0]:span[1]])
+        if findings_of(block):
+            jobs[span] = block
+    if not jobs:
+        return None, "clean"
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        done = {span: pool.submit(rewrite, block, findings_of, attempts, timeout) for span, block in jobs.items()}
+        results = {span: future.result() for span, future in done.items()}
+    out, fixed = list(lines), 0
+    for (start, end), (new, _) in sorted(results.items(), reverse=True):
+        if new is not None:
+            out[start:end] = new.split("\n")
+            fixed += 1
+    if not fixed:
+        return None, "; ".join(sorted({why for _, why in results.values()}))
+    return "\n".join(out), "rewritten" if fixed == len(jobs) else f"partial {fixed} of {len(jobs)}"
