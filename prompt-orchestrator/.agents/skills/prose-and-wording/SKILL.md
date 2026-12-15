@@ -138,10 +138,13 @@ the user asks for exactly that.
 
 ## Enforcement
 
-The edit guard (rule `guard.prose-edit`, described in `skills/ci-enforcement.md`) refuses a Write, Edit or
-MultiEdit that adds an em dash, a spaced en dash, a banned opener or phrase, or an Addendum A1, A2, A4, A7
-or A8 shape. Rewrite the added text and repeat the edit. Chat replies carry no hook yet, so the self-check
-at the end of Addendum A stays the only check on replies.
+Hooks refuse text that breaks these rules (described in `skills/ci-enforcement.md`). A Write, Edit or
+MultiEdit that adds a finding is refused. Commit, tag, PR and issue text sent through `git`, `gh`, `fj`,
+`tea` or `glab` is refused. A Bash command that leaves a finding in a file is reported at once. A chat
+reply with a finding is blocked at the end of the turn, twice, and the reply is sent again. The findings
+cover the hard rules, aphorism shapes and Addendum A1, A2, A4, A7 and A8. Prompt hooks add a model read
+for aphorisms, antithesis, unverified claims and fabricated precision. Rewrite the flagged text and repeat
+the action. A line that states a universal rule carries `prose-allow` to keep a quantifier.
 
 ## Checking
 

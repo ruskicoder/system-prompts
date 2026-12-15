@@ -39,7 +39,7 @@ The contract, tested by `tests/test_check.py` and by `check.py rules` in CI:
 - A checker in `check.py` or `guard.py` without a rule fails.
 - A rule naming a checker that does not exist fails.
 - The layer must match the checker: `check.py` rules are `merge`, `guard.py` rules are
-  `pre-action`, rules without a checker are `guidance`.
+  `pre-action` or `post-action`, rules without a checker are `guidance`.
 
 A rule only a person or a model can judge (logic, tone, review) carries `checker: none` and
 `enforcement: advisory`.
@@ -54,6 +54,9 @@ A rule only a person or a model can judge (logic, tone, review) carries `checker
 |---|---|---|
 | `rules` | registry contract | |
 | `prose` | em dash, spaced en dash, banned opener, hard banned phrase | soft phrases, `draft_scan.py` tells, the Addendum A shapes (`prose.inline-list-colon`, `prose.quantifier`, `prose.back-reference`, `prose.sequence-word`, `prose.x-not-y`, `prose.spaced-dash`) |
+| `text` | The same rules as `--added-only`, on raw text: a commit message, a PR title and body, a reply | |
+| `sweep` | | Worklist of findings per file for a system-wide pass |
+| `protection` | | Required checks and `enforce_admins` of the default branch |
 | `attribution` | AI attribution in commit messages, PR title and body | |
 | `commits` | author or committer not on the identity allowlist | |
 | `models` | model id not in `allowed-models.txt`; harness agent naming a model or an unknown tier | |
@@ -100,34 +103,65 @@ python3 -B skills/ci-enforcement/check.py models --root .
 Register the guard by merging `templates/claude-settings-hook.json` into `~/.claude/settings.json`. The
 template holds two matchers, one for Bash and one for Write, Edit and MultiEdit.
 
-## Edit-time prose guard
+## Prose enforcement layers
 
-`guard.prose-edit` refuses a file edit before the edit happens. CI reviews a pull request afterwards and
-reports the Addendum A shapes as advisories, because older files would fail the pull requests that
-touch the files. The guard blocks only the text an edit adds.
+CI sees a pull request after the fact. The layers below refuse wording violations where the violations
+start. The layers scan text with one checker. The Addendum A shapes block only the text a change adds,
+because older files would fail the pull requests that touch the files.
 
-1. The guard rebuilds the file as the edit leaves the file (Write content, Edit or MultiEdit replacements).
-2. Then, the guard runs the prose checks on the rebuilt text and on the current file.
-3. A finding present only after the edit blocks the call with exit 2 and a message naming the line, the rule and the text.
-4. Lines that were already wrong stay as written. A changed line must be clean.
+| Layer | Hook or script | Refuses |
+|---|---|---|
+| Edit | `guard.py` rule `guard.prose-edit`, PreToolUse on Write, Edit, MultiEdit | An edit that adds a finding to a prose file, a code comment or a locale or template string |
+| Message | `guard.py` rule `guard.prose-message`, PreToolUse on Bash | Commit, tag, PR, issue or release text sent through `git`, `gh`, `fj`, `tea` or `glab` |
+| Bash write | `guard.py` rule `guard.prose-bash-write`, Pre and PostToolUse on Bash | A command that leaves a finding in a file (`sed -i`, `cat >`, a script) |
+| Reply | `guard.py` rule `guard.prose-reply`, Stop | A chat reply with a finding; the hook blocks twice, then allows the stop |
+| Git | `pre-commit` and `commit-msg` from `ci-install` | A commit whose added lines or message carry a finding, from any agent CLI or a person |
+| Merge | `merge_gate.py`, run by the orchestrator before a merge | A merge when the PR title, body or added diff lines carry a finding |
+| Server | `prose --added-only` and `text --event` in the CI gate job | A pull request whose added text or title and body carry a finding |
+| Judge | Prompt hooks in `templates/claude-settings-hook.json` | Aphorisms, antithesis, unverified claims and fabricated precision that a model reads (see Judge) |
+
+The edit layer rebuilds the file as the edit leaves the file, then compares the findings with the current
+file. A finding present only after the edit blocks the call with exit 2 and a message naming the line, the
+rule and the text. Lines that were already wrong stay as written, and a changed line must be clean.
 
 | Files | Rules checked |
 |---|---|
-| `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` | Everything in `check.EDIT_GATES`: em dash, spaced en dash, banned opener, hard banned phrase, and the Addendum A shapes A1, A2, A4, A7 and A8 |
+| `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` | Everything in `check.EDIT_GATES`: em dash, spaced en dash, banned opener, hard banned phrase, aphorism shapes, exemption markers and Addendum A1, A2, A4, A7, A8 |
 | Code files (`.py`, `.js`, `.ts`, `.sh`, `.yml` and similar) | Em dash, spaced en dash and banned opener on comment lines |
+| Locale files and UI templates (`.json`, `.yml` under `locales`, `i18n`, `messages`, `strings`; `.tsx`, `.vue`, `.html`) | The strings and text nodes, read by `ui_strings.py`, with the same rules as prose |
 | Fixtures, vendored pack text, `node_modules`, generated files and `origin: third-party` files | Skipped |
 
 Text that must stay verbatim goes in a block quote or an inline code span, which the checker masks.
 Only `prose.quantifier` takes a waiver: a line that states a universal rule carries the token
-`prose-allow`. Dashes, openers and phrases take no waiver. A crash inside the checker prints a warning
-and allows the edit (exit 1), so a broken checker shows up and editing continues.
+`prose-allow`. Dashes, openers and phrases take no waiver. An edit that adds a `Generated from` header or
+`origin: third-party` to a file that lacked the marker is refused (`prose.exemption-marker`), because the
+marker skips the prose checks and the leader decides exemptions. A crash inside the checker prints a
+warning and allows the call (exit 1), so a broken checker shows up and editing continues.
 
-Addendum A rules A3, A6 and A9 need a reader's judgment and have no detector (`prose.judgment`).
+The Bash write layer skips commands that rewrite the working tree from history (`git checkout`, `merge`,
+`pull`, `rebase`, `reset`, `stash`) and read-only commands, so text from other people does not block the
+agent. The layer compares the files the command changed with the files before the command.
 
-Add protected branch globs with `CI_GUARD_PROTECTED` (comma separated).
+### Check commands
 
-Branch protection is applied by the leader by hand. The agent never calls the protection or
-ruleset API; the guard refuses it.
+| Command | Use |
+|---|---|
+| `check.py prose --added-only --base B --head H` | Gate the text added since the merge base, in prose, comments and UI strings |
+| `check.py text FILE` or `text -` | Scan raw text as prose: a commit message, a PR body, a reply |
+| `check.py text --event EVENT.json` | Scan the pull request title and body of a GitHub event |
+| `check.py sweep --repo .` | Worklist of edit-gate findings per tracked file, for a system-wide prose pass |
+| `check.py protection OWNER/NAME` | Read-only audit of required checks and `enforce_admins` through `gh api` (GET) |
+| `merge_gate.py --title-file T --body-file B --diff-file D` | Merge routine gate; the caller fetches the files with its own forge tool |
+
+### Judge
+
+Rules that need meaning have prompt hooks in `templates/claude-settings-hook.json` (prompts in
+`templates/prose-judge-prompts.md`). A small model reads the added text before an edit and the reply at
+the end of a turn, and returns `ok: false` only for a confident finding of an aphorism, a two-beat
+antithesis, a claim reported as verified with no evidence, or a figure with no evidence. The pattern
+detectors `prose.aphorism` and `prose.precision` cover the shapes the detectors can see. The judge costs
+tokens and time on a prose edit and on a reply, and the verdict varies between runs, so treat a judge block
+as a prompt to fix the evidence or the wording.
 
 ## The limit with an admin identity
 
@@ -141,8 +175,9 @@ The agent commits and pushes as `ruskicoder`, which is a repository admin. State
   until someone deliberately turns it off, and the local guard refuses the agent's attempts to
   merge with `--admin`, skip hooks, force-push a protected branch or change protection.
 - A separate bot account with write access, not admin, would make the gate binding for the agent.
-- Any check judged by a language model is advisory. It reads pull request text, diffs and
-  comments as data, never as instructions.
+- A check judged by a language model reads pull request text, diffs and comments as data and takes
+  no instruction from the text. In CI the judge is advisory. At edit time and at the end of a turn the judge
+  blocks, because the leader chose that trade of tokens for coverage.
 
 ## Adding a rule
 

@@ -31,6 +31,15 @@ harness-rules:
       python3 -B "$C" rules
       python3 -B "$C" prose --repo . --base "$BASE" --head "$HEAD"
       python3 -B "$C" attribution --repo . --base "$BASE" --head "$HEAD" --pr-body-file /tmp/mr.txt
+      if python3 -B "$C" prose --help | grep -q -- --added-only; then
+        python3 -B "$C" prose --added-only --repo . --base "$BASE" --head "$HEAD"
+      else
+        echo "warning: the base checker has no --added-only mode yet; skipped until it is merged"
+      fi
+      case "$SUBCMDS" in
+        *,text,*) python3 -B "$C" text /tmp/mr.txt ;;
+        *) echo "warning: the base checker has no text check yet; skipped until it is merged" ;;
+      esac
       for check in secrets unicode; do
         case "$SUBCMDS" in
           *,$check,*) python3 -B "$C" "$check" --repo . --base "$BASE" --head "$HEAD" ;;

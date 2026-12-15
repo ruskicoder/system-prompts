@@ -11,6 +11,8 @@ A6 and A9 need a reader's judgment and have no detector.
     prose.sequence-word      A5  "then" between subject and verb (advisory)
     prose.x-not-y            A7  ", not Y" contrast and two-beat antithesis
     prose.spaced-dash        A8  " - " used as a dash (a numeric range stays)
+    prose.aphorism           memorable formula in place of an accurate statement
+    prose.precision          figure, duration or hash with no evidence on the line (advisory candidate)
 
 A line that states a universal rule carries the token `prose-allow` anywhere on it; only
 prose.quantifier honours that waiver.
@@ -43,6 +45,20 @@ TWO_BEAT = re.compile(
     r"(?:but|it\s+is|it's|it\s+was|this\s+is|they\s+are)\b|"
     r"\b(?:isn't|aren't|wasn't|weren't|doesn't|don't|didn't)\s+(?:a|an|the|just|merely|simply)?\s*"
     r"[^.;!?]{1,50}[,;]\s+(?:but|it's|it\s+is|this\s+is|they're)\b", re.IGNORECASE)
+CROSS_BEAT = re.compile(
+    r"\b(?:it['’]s|it\s+is|this\s+is|that['’]s|that\s+is|these\s+are|they['’]re|they\s+are)\s+not\b[^.!?]{1,80}[.!?]\s+"
+    r"(?:it['’]s|it\s+is|this\s+is|that['’]s|that\s+is|these\s+are|they['’]re|they\s+are|rather)\b", re.IGNORECASE)
+NOT_JUST = re.compile(r"\bnot\s+(?:just|merely|simply)\b[^.!?;]{1,80}[,;]\s+(?:but|it|this|that)\b", re.IGNORECASE)
+APHORISM = (
+    re.compile(r"\b(?:a|an|the)\s+(\w{3,})\b[^.!?]{0,60}\bis\s+(?:a|an|the)\s+\1\b", re.IGNORECASE),
+    re.compile(r"\bis\s+neither\s*(?:[.!?]|$)", re.IGNORECASE),
+    re.compile(r"\bis\s+the\s+new\s+\w+", re.IGNORECASE),
+    re.compile(r"\b(?:less\s+is\s+more|more\s+is\s+less)\b", re.IGNORECASE),
+)
+PRECISION = re.compile(
+    r"(?<![\w.])\d[\d,]*(?:\.\d+)?\s?(?:%|percent\b|ms\b|seconds?\b|minutes?\b|hours?\b|days?\b|x\s+faster|times\b|lines?\b|"
+    r"files?\b|tokens?\b|bytes\b|KB\b|MB\b|GB\b)|\b[0-9a-f]{7,40}\b(?<![0-9]{7})", re.IGNORECASE)
+EVIDENCE = re.compile(r"`|https?://|\((?:unverified|untested|needs check|measured)\)|\b(?:measured|counted|ran|reported by)\b", re.IGNORECASE)
 SPACED_DASH = re.compile(r"(\S) (?:-|--) (\S)")
 INLINE_LIST = re.compile(
     r"^[^:]*\S:\s+(?:[^,;:.]{1,60},\s+){1,}[^,;:.]{1,60}\s+(?:and|or)\s+\S|"
@@ -71,7 +87,7 @@ def scan_line(line: str, raw: str = "") -> list[tuple[str, str]]:
             continue
         hits.append(("prose.spaced-dash", "spaced hyphen used as a dash: use a comma, a period or parentheses"))
         break
-    if COMMA_NOT.search(text) or TWO_BEAT.search(text):
+    if COMMA_NOT.search(text) or TWO_BEAT.search(text) or CROSS_BEAT.search(text) or NOT_JUST.search(text):
         hits.append(("prose.x-not-y", "X-not-Y contrast: state the positive fact only"))
     if INLINE_LIST.search(text):
         hits.append(("prose.inline-list-colon",
@@ -83,6 +99,11 @@ def scan_line(line: str, raw: str = "") -> list[tuple[str, str]]:
     if m and WAIVER not in (raw or line):
         hits.append(("prose.quantifier",
                      f"sweeping quantifier {m.group(1)!r}: name the items, or mark a stated universal rule with {WAIVER}"))
+    if any(p.search(text) for p in APHORISM):
+        hits.append(("prose.aphorism", "aphorism formula: state the accurate fact in plain words"))
+    if PRECISION.search(text) and not EVIDENCE.search(raw or line):
+        hits.append(("prose.precision",
+                     "figure, duration or hash with no evidence on the line: cite the command or file, or mark (unverified)"))
     if SEQUENCE.search(text):
         hits.append(("prose.sequence-word", "sequence word inside the sentence: write 'Then,' at the start"))
     return hits
