@@ -47,7 +47,7 @@ Rules:
 - Avoid these shapes: the em dash; a spaced hyphen as a dash; "X, not Y" contrast; a colon before an inline
   list (put the items first as a condition, then the main clause); it, they, them, this or that pointing back
   at an earlier noun (repeat the noun); every, any, all, each, always or never as filler (name the items);
-  openers such as "Let's"; aphorisms. Put time, place and condition at the start of the sentence.
+  openers such as "Let's"; aphorisms; a sentence that opens with A or An (use "the" or drop the article). Put time, place and condition at the start of the sentence.
 - Output only the rewritten text, with no markers.
 
 Findings:

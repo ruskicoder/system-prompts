@@ -206,7 +206,8 @@ Write "Then," or "After that," at the start of the sentence. Do not insert "then
 
 ### A6. Use articles sparingly
 Do not open sentences with "A [noun]" for something the reader already knows. Use "the" for defined items. Drop
-articles before names, identifiers and code terms.
+articles before names, identifiers and code terms. The detector `prose.opening-article` blocks a sentence that
+opens with "A" or "An". The mid-sentence use of "a" stays a judgment call.
 
 Before: A cancel request received during initialization ends the session as cancelled.
 After:  During initialization, the cancel request ends the session as cancelled.

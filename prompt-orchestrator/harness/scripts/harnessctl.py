@@ -6,7 +6,7 @@
     harnessctl.py usage --provider claude --json '<desktop usage tool output>'
     harnessctl.py codex-discover        fill codex-plus from the live model list
     harnessctl.py profiles              list installed profiles
-    harnessctl.py ci-install --rules all|ID[,ID...] [--repo DIR] [--profile own|external] [--dry-run]
+    harnessctl.py ci-install --rules all|ID[,ID...] [--repo DIR] [--profile own|external] [--host-kind github|gitlab|forgejo] [--runner-label L] [--dry-run]
 
 `set-profile` re-renders the installed Claude or Codex agents for the new profile, so agent
 model fields always match the active plan.
@@ -162,6 +162,8 @@ def main(argv=None) -> int:
     p.add_argument("--repo", default=".")
     p.add_argument("--rules", required=True, help="rules that gate: all, or rule ids and prefixes, comma separated")
     p.add_argument("--profile", choices=("own", "external"), help="override the ownership check")
+    p.add_argument("--host-kind", choices=("github", "gitlab", "forgejo"), help="override the host detected from the origin URL")
+    p.add_argument("--runner-label", help="runs-on label of the Forgejo runner (default docker)")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(func=cmd_ci_install)
     args = parser.parse_args(argv)

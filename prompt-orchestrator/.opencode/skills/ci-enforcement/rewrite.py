@@ -34,18 +34,20 @@ while where into onto over also only just more most some such very each both eit
 between during under until your yours ours here these those does done doing make made makes many much like need needs
 used uses using still same other another being""".split())
 LENGTH_RANGE = (0.6, 1.4)
-WORD_DRIFT = 0.2
+WORD_DRIFT = 0.25
 
 PROMPT = """Rewrite the text between the markers so it fixes the wording findings listed below.
 
 Rules:
 - Keep every fact, number, name, path, URL, command and code span exactly as written.
 - Keep the markdown structure and the order: headings, bullets, tables and code fences stay.
-- Change only the sentences that carry a finding. Add no information and no commentary.
+- Change only the sentences that carry a finding. Add no information, no new nouns and no commentary.
+- Fix a pronoun by repeating the noun it points to. Fix a quantifier by deleting the word or using the plural noun alone.
+  Fix a contrast pair by stating the positive fact and deleting the negated half.
 - Avoid these shapes: the em dash; a spaced hyphen as a dash; "X, not Y" contrast; a colon before an inline
   list (put the items first as a condition, then the main clause); it, they, them, this or that pointing back
   at an earlier noun (repeat the noun); every, any, all, each, always or never as filler (name the items);
-  openers such as "Let's"; aphorisms. Put time, place and condition at the start of the sentence.
+  openers such as "Let's"; aphorisms; a sentence that opens with A or An (use "the" or drop the article). Put time, place and condition at the start of the sentence.
 - Output only the rewritten text, with no markers.
 
 Findings:
@@ -60,8 +62,9 @@ def protected_tokens(text: str) -> collections.Counter:
     return collections.Counter(m.group(0) for m in PROTECTED.finditer(text))
 
 
-def content_words(text: str) -> collections.Counter:
-    return collections.Counter(w for w in WORD.findall(PROTECTED.sub(" ", text.lower())) if w not in STOP)
+def content_words(text: str) -> set[str]:
+    """Distinct content words, so a repeated noun (the fix for a back-reference pronoun) adds nothing."""
+    return {w for w in WORD.findall(PROTECTED.sub(" ", text.lower())) if w not in STOP}
 
 
 def preserved(original: str, rewritten: str) -> tuple[bool, str]:
@@ -79,8 +82,8 @@ def preserved(original: str, rewritten: str) -> tuple[bool, str]:
     if not LENGTH_RANGE[0] <= ratio <= LENGTH_RANGE[1]:
         return False, f"length ratio {ratio:.2f} outside {LENGTH_RANGE}"
     old, new = content_words(original), content_words(rewritten)
-    bound = max(2, int(WORD_DRIFT * sum(old.values())))
-    added, dropped = sum((new - old).values()), sum((old - new).values())
+    bound = max(3, int(WORD_DRIFT * len(old)))
+    added, dropped = len(new - old), len(old - new)
     if added > bound or dropped > bound:
         return False, f"content words changed too much (added {added}, dropped {dropped}, bound {bound})"
     return True, ""
@@ -101,7 +104,7 @@ def call_model(prompt: str, timeout: int) -> str | None:
     return out.stdout.strip() if out.returncode == 0 and out.stdout.strip() else None
 
 
-def rewrite(text: str, findings_of: Callable[[str], list[tuple[int, str, str]]], attempts: int = 2,
+def rewrite(text: str, findings_of: Callable[[str], list[tuple[int, str, str]]], attempts: int = 3,
             timeout: int = 40) -> tuple[str | None, str]:
     """Return (rewritten text or None, outcome). `findings_of` returns (line, rule, message) triples."""
     findings = findings_of(text)
@@ -109,7 +112,9 @@ def rewrite(text: str, findings_of: Callable[[str], list[tuple[int, str, str]]],
         return None, "clean"
     outcome, base = "no model output", text
     for _ in range(attempts):
-        listing = "\n".join(f"- line {n} [{rule}] {message}" for n, rule, message in findings[:20])
+        src = base.split("\n")
+        listing = "\n".join(f"- line {n} [{rule}] {message}\n  text: {src[n - 1].strip()[:200] if 0 < n <= len(src) else ''}"
+                            for n, rule, message in findings[:20])
         candidate = call_model(PROMPT.format(findings=listing, text=base), timeout)
         if candidate is None:
             return None, outcome
@@ -146,7 +151,7 @@ def split_blocks(text: str) -> list[tuple[int, int]]:
 
 
 def rewrite_blocks(text: str, findings_of: Callable[[str], list[tuple[int, str, str]]], workers: int = 4,
-                   attempts: int = 2, timeout: int = 40) -> tuple[str | None, str]:
+                   attempts: int = 3, timeout: int = 40) -> tuple[str | None, str]:
     """Rewrite only the blocks that carry findings, in parallel; a block that fails validation stays as written."""
     lines = text.split("\n")
     spans = split_blocks(text)

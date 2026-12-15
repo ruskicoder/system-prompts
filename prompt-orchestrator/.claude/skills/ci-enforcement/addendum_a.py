@@ -75,6 +75,9 @@ def clean(line: str) -> str:
     return text.replace("**", "").replace("__", "").strip()
 
 
+OPEN_ARTICLE = re.compile(r"(?:^[\s>*+\-\d.)]*|[.!?]\s+)(?:A|An)\s+(?!(?:and|or|to|is|as|in|of|if|few|lot|bit|couple|number|pair|set)\b)[a-z]")
+
+
 def scan_line(line: str, raw: str = "") -> list[tuple[str, str]]:
     """Return (checker id, message) pairs for one masked line. `raw` is the unmasked line."""
     stripped = line.strip()
@@ -99,6 +102,9 @@ def scan_line(line: str, raw: str = "") -> list[tuple[str, str]]:
     if m and WAIVER not in (raw or line):
         hits.append(("prose.quantifier",
                      f"sweeping quantifier {m.group(1)!r}: name the items, or mark a stated universal rule with {WAIVER}"))
+    if OPEN_ARTICLE.search(text):
+        hits.append(("prose.opening-article",
+                     "sentence opens with A or An: use the, or drop the article, and name the known item"))
     if any(p.search(text) for p in APHORISM):
         hits.append(("prose.aphorism", "aphorism formula: state the accurate fact in plain words"))
     if PRECISION.search(text) and not EVIDENCE.search(raw or line):

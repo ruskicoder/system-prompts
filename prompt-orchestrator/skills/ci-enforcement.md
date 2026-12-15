@@ -135,9 +135,10 @@ rule and the text. Lines that were already wrong stay as written, and a changed 
 
 | Files | Rules checked |
 |---|---|
-| `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` | Everything in `check.EDIT_GATES`: em dash, spaced en dash, banned opener, hard banned phrase, aphorism shapes, exemption markers and Addendum A1, A2, A4, A7, A8 |
+| `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` | Everything in `check.EDIT_GATES`: em dash, spaced en dash, banned opener, hard banned phrase, aphorism shapes, exemption markers and Addendum A1, A2, A4, A6 (sentence openers "A" and "An"), A7, A8 |
 | Code files (`.py`, `.js`, `.ts`, `.sh`, `.yml` and similar) | Em dash, spaced en dash and banned opener on comment lines |
 | Locale files and UI templates (`.json`, `.yml` under `locales`, `i18n`, `messages`, `strings`; `.tsx`, `.vue`, `.html`) | The strings and text nodes, read by `ui_strings.py`, with the same rules as prose |
+| TOML and Rust under the same folders, or under the folders named by `ui_paths` in `.harness.toml` | TOML values through `tomllib` and single-line Rust string literals (`{name}` placeholders read as one word), with the same rules as prose |
 | Fixtures, vendored pack text, `node_modules`, generated files and `origin: third-party` files | Skipped |
 
 Text that must stay verbatim goes in a block quote or an inline code span, which the checker masks.
@@ -233,6 +234,7 @@ the repository's profile on top, then adds the host's job. Nothing is committed 
 |---|---|
 | GitHub | `.github/workflows/harness-rules.yml` from `templates/harness-rules.github.yml` |
 | GitLab | `.gitlab/harness-rules.yml`, and a `.gitlab-ci.yml` that includes it when none exists; an existing one is left alone with a note |
+| Forgejo (`--host-kind forgejo`, or a remote host naming forgejo or codeberg) | `.forgejo/workflows/harness-rules.yml` with the job `ci-enforcement-gate`; `--runner-label` sets the `runs-on` label (default `docker`). The workflow uses no `uses:` step and fetches the base and the pull request head with the job token |
 | Other | local `pre-commit` and `commit-msg` hooks in the repository's hooks folder (the main one for a linked worktree), never committed; existing hooks that are not ours stay; nothing when `core.hooksPath` is set, since git would ignore them |
 
 Profile: `own` when the remote owner is the account the agent signs in as (`gh api user`,

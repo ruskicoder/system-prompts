@@ -268,6 +268,60 @@ class PreservationTests(unittest.TestCase):
         self.assertFalse(rewrite.preserved("Open https://a.example/x now.", "Open the site now.")[0])
         self.assertFalse(rewrite.preserved("```\nx\n```\nText here.", "Text here.")[0])
 
+    def test_repeated_noun_adds_no_drift(self):
+        import rewrite
+
+        original = "The hook failed and the hook should rewrite text. It showed the sentence."
+        fixed = "The hook failed and the hook should rewrite text. The hook showed the sentence."
+        self.assertTrue(rewrite.preserved(original, fixed)[0])
+
+
+class OpeningArticleTests(unittest.TestCase):
+    def test_sentence_openers_a_and_an_are_flagged(self):
+        flagged = lambda t: [c for c, _ in addendum_a.scan_line(t, t)]  # noqa: E731
+        self.assertIn("prose.opening-article", flagged("A watchdog stalks the search."))
+        self.assertIn("prose.opening-article", flagged("On Monday. An error ends the run."))
+        self.assertEqual([], flagged("The watchdog watches the search service."))
+        self.assertEqual([], flagged("A and B differ in size."))
+        self.assertIn("prose.opening-article", check.EDIT_GATES)
+
+
+class TomlAndRustStringTests(unittest.TestCase):
+    def test_toml_values_under_a_messages_folder_are_scanned(self):
+        text = 'title = "Open the file"\n[err]\nbad = "The file is missing, so retry."\nid = "abc"\n'
+        self.assertEqual([(1, "Open the file"), (3, "The file is missing, so retry.")],
+                         ui_strings.extract("messages/en.toml", text))
+        self.assertFalse(ui_strings.applies("Cargo.toml"))
+
+    def test_rust_literals_read_placeholders_and_raw_strings(self):
+        text = ('// A comment line that is skipped here.\n'
+                'let a = "Could not open {path}, so retry.";\n'
+                'let b = r#"Raw string with quotes inside"#;\n'
+                'let c = "ok";\n')
+        self.assertEqual([(2, "Could not open X, so retry."), (3, "Raw string with quotes inside")],
+                         ui_strings.extract("src/messages.rs", text))
+        self.assertTrue(ui_strings.applies("src/messages.rs"))
+        self.assertFalse(ui_strings.applies("src/main.rs"))
+
+    def test_a_bad_rust_string_blocks_as_an_added_finding(self):
+        after = 'let a = "The job runs \u2014 verify the result.";\n'.replace("\\u2014", EM)
+        found = check.added_findings("src/messages.rs", "", after)
+        self.assertEqual(["prose.em-dash"], [f.checker for f in found])
+
+    def test_ui_paths_from_the_harness_config_add_folders(self):
+        import tempfile, os
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".harness.toml").write_text('ui_paths = ["crates/app/text/"]\n')
+            old = os.getcwd()
+            os.chdir(tmp)
+            ui_strings.configured_paths.cache_clear()
+            try:
+                self.assertTrue(ui_strings.applies("crates/app/text/errors.rs"))
+                self.assertFalse(ui_strings.applies("crates/app/src/lib.rs"))
+            finally:
+                os.chdir(old)
+                ui_strings.configured_paths.cache_clear()
+
 
 class MergeGateTests(unittest.TestCase):
     DIFF = (f"diff --git a/docs/a.md b/docs/a.md\n--- a/docs/a.md\n+++ b/docs/a.md\n@@ -1,2 +1,3 @@\n"
