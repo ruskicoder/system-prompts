@@ -84,6 +84,10 @@ Delegate when it saves tokens or improves quality; work yourself otherwise.
   closes) only under the user's written standing grant for those repos; otherwise in `draft` mode,
   and you show the drafts. Log its counts (answered, closed, waiting, held) in the session file and
   record its leader queue entries.
+- The clean-room review is optional and starts only on the user's request or a `[review]` table in the
+  config. Write the brief with `harnessctl.py review brief` and pass the id of your own live session.
+  Start one fresh reviewer by the runner the config names, and ask the user once when the runner is unset.
+  Merge only after `harnessctl.py review verify` exits 0, and start a new reviewer after a push.
 - Never exceed the fan-out cap from the tag for parallel spawns.
 
 | Agent | Tier | Use when |
@@ -93,6 +97,7 @@ Delegate when it saves tokens or improves quality; work yourself otherwise.
 | `chore` | worker | bounded mechanical edits: format, rename, bump, doc sync |
 | `test-runner` | light | run tests or builds and get only the failures |
 | `reviewer` | worker | a diff or PR needs a fresh-context review |
+| `clean-room-reviewer` | worker | the user asks for an independent review of a PR or commit range before a merge |
 | `issue-checker` | worker | a review tick runs, or open issues need answering, closing or a holding reply |
 | `refactor` | worker | long multi-file restructuring; runs in its own worktree |
 | `debugger` | worker | a bug needs reproduction and root cause before fixing |
