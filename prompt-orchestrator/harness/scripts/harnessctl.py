@@ -7,8 +7,8 @@
     harnessctl.py codex-discover        fill codex-plus from the live model list
     harnessctl.py profiles              list installed profiles
     harnessctl.py ci-install --rules all|ID[,ID...] [--repo DIR] [--profile own|external] [--host-kind github|gitlab|forgejo] [--runner-label L] [--dry-run]
-    harnessctl.py review brief --orchestrator ID (--pr N | --range BASE..HEAD) [--repo DIR] [--profile generic|rewrite] [--out FILE]
-    harnessctl.py review verify --report FILE|- (--pr N | --ref REF) [--repo DIR]
+    harnessctl.py review brief --orchestrator ID (--pr N | --range BASE..HEAD) [--repo DIR] [--profile generic|rewrite] [--remote NAME] [--base REF] [--out FILE]
+    harnessctl.py review verify --report FILE|- (--pr N | --ref REF) [--repo DIR] [--remote NAME]
 
 `set-profile` re-renders the installed Claude or Codex agents for the new profile, so agent
 model fields always match the active plan.
@@ -181,12 +181,15 @@ def main(argv=None) -> int:
     q.add_argument("--range", help="BASE..HEAD instead of a pull request")
     q.add_argument("--orchestrator", help="live orchestrator session id the reviewer reports to")
     q.add_argument("--profile", choices=("generic", "rewrite"))
+    q.add_argument("--remote", default="origin", help="git remote that holds the pull request")
+    q.add_argument("--base", help="base ref or sha when the host gives no base (default the remote HEAD)")
     q.add_argument("--out")
     q = rsub.add_parser("verify")
     q.add_argument("--repo", default=".")
     q.add_argument("--report", required=True, help="report file, or - for stdin")
     q.add_argument("--pr")
     q.add_argument("--ref", help="git ref of the current head instead of a pull request")
+    q.add_argument("--remote", default="origin", help="git remote that holds the pull request")
     p.set_defaults(func=cmd_review)
     args = parser.parse_args(argv)
     return args.func(args)

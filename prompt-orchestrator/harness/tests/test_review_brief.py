@@ -126,6 +126,53 @@ class ReviewBriefTests(unittest.TestCase):
         self.assertEqual(1, self.verify(f"Reviewed head: {self.head}\n")[0])
         self.assertEqual(1, self.verify("Verdict: CLEAN\n")[0])
 
+    def forgejo_remote(self) -> Path:
+        bare = self.tmp / "forge.git"
+        subprocess.run([GIT, "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+        git(self.repo, "remote", "add", "origin", str(bare))
+        git(self.repo, "push", "-q", "origin", f"{self.base}:refs/heads/main", f"{self.head}:refs/pull/7/head")
+        return bare
+
+    def test_pull_request_on_a_host_without_gh_reads_the_pull_ref(self):
+        self.forgejo_remote()
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = harnessctl.main(["review", "brief", "--repo", str(self.repo), "--pr", "7", "--orchestrator", "x"])
+        self.assertEqual(0, code, err.getvalue())
+        self.assertIn(f"Reviewed head: {self.head}", out.getvalue())
+        self.assertIn(f"Reviewed base: {self.base}", out.getvalue())
+        self.assertIn("pull request 7", out.getvalue())
+
+    def test_verify_reads_the_pull_ref_and_a_new_push_voids_the_verdict(self):
+        self.forgejo_remote()
+        report = self.tmp / "report.md"
+        report.write_text(f"Verdict: CLEAN\nReviewed head: {self.head}\n")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = harnessctl.main(["review", "verify", "--repo", str(self.repo), "--report", str(report), "--pr", "7"])
+        self.assertEqual(0, code)
+        (self.repo / "doc.md").write_text("four\n")
+        git(self.repo, "commit", "-q", "-am", "builder push")
+        git(self.repo, "push", "-q", "-f", "origin", "HEAD:refs/pull/7/head")
+        with redirect_stdout(out):
+            code = harnessctl.main(["review", "verify", "--repo", str(self.repo), "--report", str(report), "--pr", "7"])
+        self.assertEqual(1, code)
+        self.assertIn("the head moved", out.getvalue())
+
+    def test_a_missing_pull_ref_stops_with_a_clear_message(self):
+        self.forgejo_remote()
+        with self.assertRaises(SystemExit) as caught:
+            review_brief.pr_head(str(self.repo), "99")
+        self.assertIn("refs/pull/99/head", str(caught.exception))
+
+    def test_base_flag_overrides_the_remote_default_branch(self):
+        self.forgejo_remote()
+        out = io.StringIO()
+        with redirect_stdout(out):
+            harnessctl.main(["review", "brief", "--repo", str(self.repo), "--pr", "7", "--orchestrator", "x",
+                             "--base", self.head])
+        self.assertIn(f"Reviewed base: {self.head}", out.getvalue())
+
     def test_a_short_head_prefix_does_not_match(self):
         self.assertFalse(review_brief.heads_match(self.head[:6], self.head))
         self.assertTrue(review_brief.heads_match(self.head[:12], self.head))
