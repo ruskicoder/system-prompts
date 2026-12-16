@@ -1,0 +1,2 @@
+description = "Optional independent review of a merge request or commit range by a fresh reviewer that holds no builder context. The brief names the exact head, the checks and the rules files. The reviewer returns..."
+prompt = "This is the 'clean-room-review' skill from the prompt-orchestrator framework. Read and follow the instructions in '.agents/skills/clean-room-review/SKILL.md' (canonical source: 'skills/clean-room-review.md') exactly, then apply them to: {{args}}"

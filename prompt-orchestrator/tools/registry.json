@@ -84,6 +84,13 @@
     "argument_hint": "[file, diff or question]"
   },
   {
+    "id": "clean-room-review",
+    "kind": "skill",
+    "source": "skills/clean-room-review.md",
+    "description": "Optional independent review of a merge request or commit range by a fresh reviewer that holds no builder context. The brief names the exact head, the checks and the rules files. The reviewer returns CLEAN, FINDINGS or UNSURE for that head, and a new push voids the verdict. Use when the user asks for an independent, clean-room or fresh-context review before a merge, or sets a review step in the repository config.",
+    "argument_hint": "[PR number or base..head] [generic|rewrite]"
+  },
+  {
     "id": "code-execution",
     "kind": "skill",
     "source": "skills/code-execution.md",

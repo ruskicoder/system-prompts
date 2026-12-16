@@ -7,6 +7,8 @@
     harnessctl.py codex-discover        fill codex-plus from the live model list
     harnessctl.py profiles              list installed profiles
     harnessctl.py ci-install --rules all|ID[,ID...] [--repo DIR] [--profile own|external] [--host-kind github|gitlab|forgejo] [--runner-label L] [--dry-run]
+    harnessctl.py review brief --orchestrator ID (--pr N | --range BASE..HEAD) [--repo DIR] [--profile generic|rewrite] [--out FILE]
+    harnessctl.py review verify --report FILE|- (--pr N | --ref REF) [--repo DIR]
 
 `set-profile` re-renders the installed Claude or Codex agents for the new profile, so agent
 model fields always match the active plan.
@@ -141,6 +143,11 @@ def cmd_ci_install(args) -> int:
     return ci_install.run(args)
 
 
+def cmd_review(args) -> int:
+    import review_brief
+    return review_brief.run(args)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -166,6 +173,21 @@ def main(argv=None) -> int:
     p.add_argument("--runner-label", help="runs-on label of the Forgejo runner (default docker)")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(func=cmd_ci_install)
+    p = sub.add_parser("review", help="optional clean-room review: brief and verify")
+    rsub = p.add_subparsers(dest="review_cmd", required=True)
+    q = rsub.add_parser("brief")
+    q.add_argument("--repo", default=".")
+    q.add_argument("--pr")
+    q.add_argument("--range", help="BASE..HEAD instead of a pull request")
+    q.add_argument("--orchestrator", help="live orchestrator session id the reviewer reports to")
+    q.add_argument("--profile", choices=("generic", "rewrite"))
+    q.add_argument("--out")
+    q = rsub.add_parser("verify")
+    q.add_argument("--repo", default=".")
+    q.add_argument("--report", required=True, help="report file, or - for stdin")
+    q.add_argument("--pr")
+    q.add_argument("--ref", help="git ref of the current head instead of a pull request")
+    p.set_defaults(func=cmd_review)
     args = parser.parse_args(argv)
     return args.func(args)
 
