@@ -311,9 +311,11 @@ def string_findings(path: str, text: str) -> list[Finding]:
     if not ui_strings.applies(path) or exempt_reason(text):
         return []
     findings = []
+    source = text.splitlines()
     for number, string in ui_strings.extract(path, text):
         findings += hard_line_findings(path, string, number)
-        findings += [Finding(c, path, m, number) for c, m in addendum_a.scan_line(string, string)]
+        raw = source[number - 1] if 0 < number <= len(source) else string
+        findings += [Finding(c, path, m, number) for c, m in addendum_a.scan_line(string, raw)]
     return findings
 
 
