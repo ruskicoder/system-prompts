@@ -55,7 +55,7 @@ Rewrite checks
 4. The explanations the body says were deleted match the diff.
 
 ## Flow
-1. The lead runs `harnessctl.py review brief --repo DIR --pr N --orchestrator ID`. The tool resolves the head, reads the config and writes the brief. The id is the live orchestrator session id, which the lead reads from the metadata of the lead session.
+1. The lead runs `harnessctl.py review brief --repo DIR --pr N --orchestrator ID`. The tool resolves the head, reads the config and writes the brief. GitHub remotes use `gh`. Other hosts such as Forgejo use `git ls-remote` on `refs/pull/N/head` and the remote default branch as the base, and `--remote NAME` and `--base REF` override both. The id is the live orchestrator session id, which the lead reads from the metadata of the lead session.
 2. The lead starts one fresh reviewer by the configured runner and passes the brief. The fresh session or the headless run holds no builder context by construction.
 3. The reviewer returns the report with the lines `Verdict`, `Reviewed head` and `Reviewed base`, then the findings.
 4. The lead saves the report in the ledger file named with the date, the repository and the merge request number.

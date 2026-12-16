@@ -58,39 +58,68 @@ def run_text(cmd: list[str], cwd: str | os.PathLike) -> str:
     return done.stdout.strip()
 
 
-def pr_head(repo: str, pr: str) -> tuple[str, str]:
-    data = json.loads(run_text(["gh", "pr", "view", str(pr), "--json", "headRefOid,baseRefName"], repo))
-    return data["headRefOid"], data["baseRefName"]
+def is_github(repo: str, remote: str) -> bool:
+    try:
+        return "github.com" in run_text(["git", "remote", "get-url", remote], repo)
+    except SystemExit:
+        return False
 
 
-def resolve(repo: str, pr: str | None, rng: str | None) -> tuple[str, str, str]:
+def default_branch(repo: str, remote: str) -> str:
+    """Tip sha of the remote default branch, read with git ls-remote on any host."""
+    for line in run_text(["git", "ls-remote", remote, "HEAD"], repo).splitlines():
+        sha, _, name = line.partition("\t")
+        if name == "HEAD" and sha:
+            return sha
+    raise SystemExit(f"the remote {remote} reports no HEAD; pass --base")
+
+
+def pr_head(repo: str, pr: str, remote: str = "origin", base: str | None = None) -> tuple[str, str]:
+    """Head sha and base ref of a pull request. GitHub remotes use gh. Other hosts use refs/pull/N/head."""
+    if is_github(repo, remote):
+        try:
+            data = json.loads(run_text(["gh", "pr", "view", str(pr), "--json", "headRefOid,baseRefName"], repo))
+            return data["headRefOid"], base or data["baseRefName"]
+        except SystemExit:
+            pass
+    ref = f"refs/pull/{pr}/head"
+    found = run_text(["git", "ls-remote", remote, ref], repo).split()
+    if not found:
+        raise SystemExit(f"the remote {remote} has no {ref}")
+    return found[0], base or default_branch(repo, remote)
+
+
+def resolve(repo: str, pr: str | None, rng: str | None, remote: str = "origin",
+            base: str | None = None) -> tuple[str, str, str]:
     """Return (base sha or name, head sha, label) for a PR number or a base..head range."""
     if rng:
-        base, _, tip = rng.partition("..")
-        if not base or not tip:
+        low, _, tip = rng.partition("..")
+        if not low or not tip:
             raise SystemExit("--range needs the form BASE..HEAD")
-        return run_text(["git", "rev-parse", base], repo), run_text(["git", "rev-parse", tip], repo), f"range {rng}"
+        return run_text(["git", "rev-parse", low], repo), run_text(["git", "rev-parse", tip], repo), f"range {rng}"
     if pr:
-        head, base_name = pr_head(repo, pr)
-        try:
-            base = run_text(["git", "rev-parse", f"origin/{base_name}"], repo)
-        except SystemExit:
-            base = base_name
-        return base, head, f"pull request {pr}"
+        head, base_ref = pr_head(repo, pr, remote, base)
+        for candidate in (f"{remote}/{base_ref}", base_ref):
+            try:
+                return run_text(["git", "rev-parse", candidate], repo), head, f"pull request {pr}"
+            except SystemExit:
+                continue
+        return base_ref, head, f"pull request {pr}"
     raise SystemExit("give --pr N or --range BASE..HEAD")
 
 
-def current_head(repo: str, pr: str | None, ref: str | None) -> str:
+def current_head(repo: str, pr: str | None, ref: str | None, remote: str = "origin") -> str:
     if ref:
         return run_text(["git", "rev-parse", ref], repo)
     if pr:
-        return pr_head(repo, pr)[0]
+        return pr_head(repo, pr, remote)[0]
     raise SystemExit("give --pr N or --ref REF")
 
 
-def build_brief(repo: str, pr: str | None, rng: str | None, orchestrator: str, profile: str | None) -> str:
+def build_brief(repo: str, pr: str | None, rng: str | None, orchestrator: str, profile: str | None,
+                remote: str = "origin", base: str | None = None) -> str:
     config = review_config(repo)
-    base, head, label = resolve(repo, pr, rng)
+    base, head, label = resolve(repo, pr, rng, remote, base)
     profile = profile or config.get("profile") or "generic"
     if profile not in ("generic", "rewrite"):
         raise SystemExit("profile must be generic or rewrite")
@@ -167,7 +196,7 @@ def run(args) -> int:
             print("review brief: pass --orchestrator with the live orchestrator session id "
                   "(or set HARNESS_ORCHESTRATOR_ID)", file=sys.stderr)
             return 2
-        text = build_brief(args.repo, args.pr, args.range, orchestrator, args.profile)
+        text = build_brief(args.repo, args.pr, args.range, orchestrator, args.profile, args.remote, args.base)
         if args.out:
             Path(args.out).write_text(text, encoding="utf-8")
             print(f"wrote {args.out}")
@@ -175,6 +204,6 @@ def run(args) -> int:
             sys.stdout.write(text)
         return 0
     report = sys.stdin.read() if args.report == "-" else Path(args.report).read_text(encoding="utf-8")
-    ok, reason = verify_report(report, current_head(args.repo, args.pr, args.ref))
+    ok, reason = verify_report(report, current_head(args.repo, args.pr, args.ref, args.remote))
     print(("ok " if ok else "blocked ") + reason)
     return 0 if ok else 1
