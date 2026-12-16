@@ -1,0 +1,4 @@
+title = "Locale notes"
+[strings]
+first = "The handler is called for every result — always."
+second = "The worker restarts - the queue drains afterwards."

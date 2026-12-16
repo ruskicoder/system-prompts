@@ -195,7 +195,7 @@ def write_skill_md(entry: dict, base_dir: Path) -> None:
     (skill_dir / "SKILL.md").write_text(fm + "\n" + header + entry["body"], encoding="utf-8")
     if entry.get("assets"):
         shutil.copytree(entry["assets"], skill_dir, dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "target"))
 
 
 # ---------------------------------------------------------------------------
