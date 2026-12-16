@@ -441,6 +441,39 @@ fn waiver_token_waives_only_the_quantifier() {
 }
 
 #[test]
+fn prose_skip_file_drops_the_shapes_and_keeps_the_hard_rules() {
+    let dir = scratch("prose-skip");
+    let text = "Key storage never leaves it \u{2014} on the device. The key never leaves the device.\n";
+    for name in ["specs/platform/v1/mockups/a.md", "docs/a.md"] {
+        let file = dir.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, text).unwrap();
+    }
+    let skip = dir.join("prose-skip.txt");
+    fs::write(&skip, "# generated\nspecs/platform/*/mockups/*.md\n").unwrap();
+    let case = Case::new(
+        "prose-skip",
+        &dir,
+        &[
+            "--advisory-cap",
+            "1000",
+            "prose",
+            "--repo",
+            dir.to_str().unwrap(),
+            "specs/platform/v1/mockups/a.md",
+            "docs/a.md",
+        ],
+    )
+    .env("CI_ENFORCEMENT_PROSE_SKIP", skip.to_str().unwrap());
+    let (py, _) = assert_parity(&case);
+    let rows = records(&py.stdout);
+    let at = |id: &str, file: &str| rows.iter().any(|r| r.1 == id && r.2.starts_with(file));
+    assert!(at("prose.em-dash", "specs/platform/v1/mockups/a.md"), "hard rule stays on a listed path");
+    assert!(!at("prose.quantifier", "specs/platform/v1/mockups/a.md"), "shape rule drops on a listed path");
+    assert!(at("prose.quantifier", "docs/a.md"), "shape rule stays on other paths");
+}
+
+#[test]
 fn fenced_code_is_exempt() {
     let dir = fixtures();
     let case = Case::new(

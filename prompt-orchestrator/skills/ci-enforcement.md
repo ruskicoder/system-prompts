@@ -230,6 +230,17 @@ Every gate rule left out is installed as advisory: it reports and never fails a 
 `ci-install` vendors the checker and its scanners into `.harness/ci/` with that registry, applies
 the repository's profile on top, then adds the host's job. Nothing is committed or pushed.
 
+`--prose-skip GLOB` (repeatable) lists paths of generated markup, for example `specs/platform/*/mockups/*.html`.
+The command writes the globs to `.harness/ci/ci-enforcement/prose-skip.txt`, next to the checker. For a listed path the
+checker drops the Addendum A sentence shapes (`prose.spaced-dash`, `prose.x-not-y`, `prose.inline-list-colon`,
+`prose.back-reference`, `prose.quantifier`, `prose.opening-article`, `prose.aphorism`). The em dash, en dash separator,
+banned openers and phrases, exemption markers, commit and pull request text, attribution, secrets and invisible
+characters stay on for listed paths too. The merge gate takes the checker from the base commit, so the skip file counts
+only after the commit that installs the file is on the base branch, and a pull request cannot widen the list. The
+repository takes a new checker by running `ci-install` again on a branch and merging the refreshed `.harness/ci/` files. The Rust port reads
+`prose-skip.txt` from the folder of its executable, or from the path in `CI_ENFORCEMENT_PROSE_SKIP` (the Python checker
+honours the same variable).
+
 | Remote | Writes |
 |---|---|
 | GitHub | `.github/workflows/harness-rules.yml` from `templates/harness-rules.github.yml` |

@@ -440,5 +440,40 @@ class CheckerCommandTests(unittest.TestCase):
             self.assertIn("enforce_admins is off", out.stdout)
 
 
+
+class ProseSkipTests(unittest.TestCase):
+    HTML = "<td>Key storage never leaves it, Not working: x</td>\n"
+
+    def run_with_skip(self, path: str, globs: str) -> set[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            skip = Path(tmp) / "prose-skip.txt"
+            skip.write_text(globs, encoding="utf-8")
+            old = os.environ.get(check.PROSE_SKIP_ENV)
+            os.environ[check.PROSE_SKIP_ENV] = str(skip)
+            try:
+                return {f.checker for f in check.added_findings(path, "", self.HTML)}
+            finally:
+                if old is None:
+                    os.environ.pop(check.PROSE_SKIP_ENV, None)
+                else:
+                    os.environ[check.PROSE_SKIP_ENV] = old
+
+    def test_listed_path_skips_the_shapes_and_keeps_the_hard_rules(self):
+        html = self.HTML.replace("Not working", "Not working \u2014 x")
+        with tempfile.TemporaryDirectory() as tmp:
+            skip = Path(tmp) / "prose-skip.txt"
+            skip.write_text("# generated\nspecs/platform/*/mockups/*.html\n", encoding="utf-8")
+            os.environ[check.PROSE_SKIP_ENV] = str(skip)
+            try:
+                found = {f.checker for f in check.added_findings("specs/platform/v1/mockups/a.html", "", html)}
+                other = {f.checker for f in check.added_findings("docs/a.html", "", html)}
+            finally:
+                os.environ.pop(check.PROSE_SKIP_ENV, None)
+        self.assertEqual(found, {"prose.em-dash"})
+        self.assertTrue({"prose.em-dash", "prose.quantifier", "prose.inline-list-colon"} <= other, other)
+
+    def test_no_skip_file_changes_nothing(self):
+        self.assertTrue({"prose.quantifier"} <= self.run_with_skip("specs/platform/v1/mockups/a.html", "# none\n"))
+
 if __name__ == "__main__":
     unittest.main()

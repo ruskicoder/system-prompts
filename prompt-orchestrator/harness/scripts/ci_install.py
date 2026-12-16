@@ -165,6 +165,17 @@ def selected_registry(text: str, rules: str) -> tuple[str, list[str]]:
     return text, kept
 
 
+def prose_skip_file(globs: list[str]) -> str:
+    """Content of prose-skip.txt: paths whose Addendum A sentence shapes the checker skips; the hard rules stay."""
+    globs = [g.strip() for g in globs if g.strip()]
+    if not globs:
+        return ""
+    head = ("# Written by `harnessctl.py ci-install --prose-skip`. Generated markup listed here skips the Addendum A\n"
+            "# sentence shapes. The em dash, banned phrases and openers, attribution, secrets and invisible\n"
+            "# characters stay on for every path. The checker of the base commit carries this file.\n")
+    return head + "\n".join(globs) + "\n"
+
+
 def run(args) -> int:
     top = git(Path(args.repo).expanduser().resolve(), "rev-parse", "--show-toplevel")
     if not top:
@@ -186,6 +197,9 @@ def run(args) -> int:
                                        args.rules)
     registry = profiled_registry(registry, profile)
     plan.append((repo / ".harness" / "ci" / "ci-enforcement" / "rules.yaml", registry, False))
+    skip = prose_skip_file(getattr(args, "prose_skip", None) or [])
+    if skip:
+        plan.append((repo / ".harness" / "ci" / "ci-enforcement" / "prose-skip.txt", skip, False))
     notes = []
     if kind == "github":
         text = (templates / "harness-rules.github.yml").read_text(encoding="utf-8").replace("{profile}", profile)
