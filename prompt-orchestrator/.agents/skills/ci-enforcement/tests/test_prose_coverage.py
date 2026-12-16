@@ -60,6 +60,12 @@ class UiStringTests(unittest.TestCase):
         found = check.string_findings("ui/index.html", html)
         self.assertEqual({f.checker for f in found}, {"prose.back-reference"})
 
+    def test_waiver_comment_on_the_source_line_lifts_the_quantifier_in_templates(self):
+        html = ("<td>Key storage never leaves the device <!-- prose-allow --></td>\n"
+                "<td>Key storage never leaves the device</td>\n")
+        found = [(f.checker, f.line) for f in check.string_findings("ui/mock.html", html)]
+        self.assertEqual(found, [("prose.quantifier", 2)])
+
     def test_non_ui_json_and_class_lists_are_skipped(self):
         self.assertEqual(check.string_findings("package.json", json.dumps({"d": f"Build {EM} the tool for every user."})), [])
         self.assertFalse(ui_strings.looks_like_copy("flex items-center gap-2"))

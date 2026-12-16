@@ -511,9 +511,11 @@ pub fn string_findings(path: &str, text: &str) -> Vec<Finding> {
         return Vec::new();
     }
     let mut findings = Vec::new();
+    let source: Vec<&str> = py::splitlines(text);
     for (number, string) in ui_strings::extract(path, text) {
         findings.extend(hard_line_findings(path, &string, number));
-        for (checker, message) in addendum_a::scan_line(&string, &string) {
+        let raw: &str = if number >= 1 && number <= source.len() { source[number - 1] } else { &string };
+        for (checker, message) in addendum_a::scan_line(&string, raw) {
             findings.push(Finding::new(checker, path, message, number));
         }
     }
