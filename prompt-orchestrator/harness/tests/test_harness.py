@@ -216,11 +216,19 @@ class CiInstallTests(TempHome):
         repo = self.repo("git@github.com:me/app.git")
         code, out = self.run_install(repo, "--profile", "own", "--rules", "commits.ai-attribution,secrets")
         self.assertEqual(0, code, out)
+        self.assertFalse((repo / ".harness" / "ci" / "ci-enforcement" / "prose-skip.txt").exists())
         self.assertIn("gating: commits.ai-attribution, secrets.pattern", out)
         rules = (repo / ".harness" / "ci" / "ci-enforcement" / "rules.yaml").read_text()
         self.assertRegex(rules, r'id: "prose.em-dash"\n(?:    [a-z]+: "[^"]*"\n)*?    enforcement: "advisory"')
         with self.assertRaises(SystemExit):
             self.run_install(repo, "--profile", "own", "--rules", "nope")
+
+    def test_prose_skip_writes_the_skip_file_next_to_the_checker(self):
+        repo = self.repo("git@github.com:me/app.git")
+        code, out = self.run_install(repo, "--profile", "own", "--prose-skip", "specs/*/mockups/*.html")
+        self.assertEqual(0, code, out)
+        skip = (repo / ".harness" / "ci" / "ci-enforcement" / "prose-skip.txt").read_text()
+        self.assertIn("\nspecs/*/mockups/*.html\n", skip)
 
     def test_registry_change_that_breaks_profiling_refuses(self):
         import ci_install

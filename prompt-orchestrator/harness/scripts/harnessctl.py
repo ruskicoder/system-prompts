@@ -6,7 +6,7 @@
     harnessctl.py usage --provider claude --json '<desktop usage tool output>'
     harnessctl.py codex-discover        fill codex-plus from the live model list
     harnessctl.py profiles              list installed profiles
-    harnessctl.py ci-install --rules all|ID[,ID...] [--repo DIR] [--profile own|external] [--host-kind github|gitlab|forgejo] [--runner-label L] [--dry-run]
+    harnessctl.py ci-install --rules all|ID[,ID...] [--repo DIR] [--profile own|external] [--host-kind github|gitlab|forgejo] [--runner-label L] [--prose-skip GLOB ...] [--dry-run]
     harnessctl.py review brief --orchestrator ID (--pr N | --range BASE..HEAD) [--repo DIR] [--profile generic|rewrite] [--remote NAME] [--base REF] [--out FILE]
     harnessctl.py review verify --report FILE|- (--pr N | --ref REF) [--repo DIR] [--remote NAME]
 
@@ -171,6 +171,8 @@ def main(argv=None) -> int:
     p.add_argument("--profile", choices=("own", "external"), help="override the ownership check")
     p.add_argument("--host-kind", choices=("github", "gitlab", "forgejo"), help="override the host detected from the origin URL")
     p.add_argument("--runner-label", help="runs-on label of the Forgejo runner (default docker)")
+    p.add_argument("--prose-skip", action="append", default=[], metavar="GLOB",
+                   help="path glob of generated markup that skips the Addendum A shapes (repeatable); hard rules stay")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(func=cmd_ci_install)
     p = sub.add_parser("review", help="optional clean-room review: brief and verify")

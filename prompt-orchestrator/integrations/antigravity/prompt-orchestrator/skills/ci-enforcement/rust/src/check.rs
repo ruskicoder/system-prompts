@@ -439,7 +439,53 @@ pub fn hard_line_findings(path: &str, scan: &str, number: usize) -> Vec<Finding>
     findings
 }
 
+/// Addendum A shape checkers that prose-skip.txt switches off for a listed path.
+const SHAPE_CHECKERS: &[&str] = &[
+    "prose.spaced-dash",
+    "prose.x-not-y",
+    "prose.inline-list-colon",
+    "prose.back-reference",
+    "prose.quantifier",
+    "prose.opening-article",
+    "prose.aphorism",
+    "prose.precision",
+    "prose.sequence-word",
+];
+const PROSE_SKIP_ENV: &str = "CI_ENFORCEMENT_PROSE_SKIP";
+
+/// `prose_skip_patterns` reads prose-skip.txt from the path in the environment variable, else from the folder
+/// of the executable, as the Python checker reads it next to check.py.
+pub fn prose_skip_patterns() -> Vec<String> {
+    let path = match std::env::var(PROSE_SKIP_ENV).ok().filter(|v| !v.is_empty()) {
+        Some(p) => std::path::PathBuf::from(p),
+        None => match std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("prose-skip.txt"))) {
+            Some(p) => p,
+            None => return Vec::new(),
+        },
+    };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    py::splitlines(&text)
+        .into_iter()
+        .map(|l| py::strip(l).to_string())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect()
+}
+
+fn drop_shapes(path: &str, findings: Vec<Finding>) -> Vec<Finding> {
+    let patterns = prose_skip_patterns();
+    if !patterns.iter().any(|p| py::fnmatch(path, p) || py::fnmatch(path, &format!("*/{p}"))) {
+        return findings;
+    }
+    findings.into_iter().filter(|f| !SHAPE_CHECKERS.contains(&f.checker.as_str())).collect()
+}
+
 pub fn prose_findings(path: &str, text: &str) -> Vec<Finding> {
+    drop_shapes(path, raw_prose_findings(path, text))
+}
+
+fn raw_prose_findings(path: &str, text: &str) -> Vec<Finding> {
     if !exempt_reason(text).is_empty() {
         return Vec::new();
     }
@@ -507,6 +553,10 @@ pub fn comment_findings(path: &str, text: &str) -> Vec<Finding> {
 
 /// `string_findings` applies the hard rules and Addendum A to the user-facing strings of locale files and templates.
 pub fn string_findings(path: &str, text: &str) -> Vec<Finding> {
+    drop_shapes(path, raw_string_findings(path, text))
+}
+
+fn raw_string_findings(path: &str, text: &str) -> Vec<Finding> {
     if !ui_strings::applies(path) || !exempt_reason(text).is_empty() {
         return Vec::new();
     }

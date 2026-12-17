@@ -267,7 +267,41 @@ def exempt_reason(text: str) -> str:
     return "generated" if GENERATED.search(text[:800]) else ""
 
 
+# Addendum A shape checkers: the sentence-level rules a repository may switch off for generated markup.
+SHAPE_CHECKERS = {
+    "prose.spaced-dash", "prose.x-not-y", "prose.inline-list-colon", "prose.back-reference", "prose.quantifier",
+    "prose.opening-article", "prose.aphorism", "prose.precision", "prose.sequence-word",
+}
+PROSE_SKIP_ENV = "CI_ENFORCEMENT_PROSE_SKIP"
+
+
+def prose_skip_patterns() -> list[str]:
+    """Globs from prose-skip.txt, next to this file or at the path in the environment variable.
+
+    The harness installs the file with the checker, so the checker of the base commit carries it and a pull
+    request cannot widen the list. One glob per line; blank lines and lines starting with # are ignored.
+    """
+    path = Path(os.environ.get(PROSE_SKIP_ENV) or HERE / "prose-skip.txt")
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
+
+
+def drop_shapes(path: str, findings: list[Finding]) -> list[Finding]:
+    """Remove the Addendum A shape findings for a path the skip file lists; the hard rules stay."""
+    patterns = prose_skip_patterns()
+    if not patterns or not any(fnmatch.fnmatch(path, p) or fnmatch.fnmatch(path, "*/" + p) for p in patterns):
+        return findings
+    return [f for f in findings if f.checker not in SHAPE_CHECKERS]
+
+
 def prose_findings(path: str, text: str) -> list[Finding]:
+    return drop_shapes(path, raw_prose_findings(path, text))
+
+
+def raw_prose_findings(path: str, text: str) -> list[Finding]:
     if exempt_reason(text):
         return []
     findings = []
@@ -308,6 +342,10 @@ def comment_findings(path: str, text: str) -> list[Finding]:
 
 def string_findings(path: str, text: str) -> list[Finding]:
     """Hard rules and Addendum A on the user-facing strings of locale files and UI templates."""
+    return drop_shapes(path, raw_string_findings(path, text))
+
+
+def raw_string_findings(path: str, text: str) -> list[Finding]:
     if not ui_strings.applies(path) or exempt_reason(text):
         return []
     findings = []
