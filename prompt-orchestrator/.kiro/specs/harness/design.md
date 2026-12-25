@@ -234,6 +234,12 @@ Codex hooks: `~/.codex/hooks.json` with `{"hooks": {"Stop": [{"hooks": [{"type":
 
 Claude Code loads saved workflows from `~/.claude/workflows/` (personal), `.claude/workflows/` (project) or a plugin `workflows/` directory, each a `.js` file starting with a literal `export const meta = { name, description }`. They run as `/<name>`, need Claude Code 2.1.154 or later, pause at a usage limit only on 2.1.271 or later with `autoContinueAtUsageLimit` on, and are off by default on Pro until enabled in `/config`. The harness installs to `~/.claude/workflows/`. The `agent()` option that names a subagent type or model is checked with the bundled `/workflow-authoring` skill during the build.
 
+## Governance Gates
+
+`gate.py` runs one PreToolUse process for rotation, blast radius and intent. `audit_gate.py` runs at
+Stop and SubagentStop. `ledger.py` holds the lineage scope, the decision log, parked items, grants and
+AFK. The unit docs in `docs/30-units/harness/` hold the hook facts, the state layout and the limits.
+
 ## Data Models
 
 | Model | Format | Owner | Lifetime |
