@@ -290,6 +290,11 @@ def start_problem(ctx: ledger.Ctx, tool_input: dict) -> str:
         return f"The prompt must hold the line `{takeover_line(ctx.lineage['id'])}`."
     if len(prompt) >= PROMPT_MAX or len(background) >= PROMPT_MAX:
         return f"Keep prompt and background under {PROMPT_MAX} characters. The handover file carries the context."
+    elsewhere = [k for k in ("host", "cwd", "environment", "preset", "repository", "permission_mode")
+                 if tool_input.get(k)]
+    if tool_input.get("target") not in (None, "local") or elsewhere:
+        return ("The successor starts on this machine, in this folder and permission mode. Leave out "
+                + ", ".join(["target", *elsewhere]) + ".")
     if tool_input.get("context") == "fork":
         return "A fork copies the whole conversation. Use context \"fresh\"."
     if tool_input.get("initiation") not in (None, "user_asked"):

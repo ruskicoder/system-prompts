@@ -154,6 +154,9 @@ class HardBlockTests(Gov):
                              ({"prompt": "harness takeover: orch\n" + "x" * 600}, "under 600"),
                              ({"background": "y" * 700}, "under 600"),
                              ({"context": "fork"}, "fresh"),
+                             ({"target": "cloud"}, "this machine"),
+                             ({"permission_mode": "bypassPermissions"}, "permission_mode"),
+                             ({"cwd": "/elsewhere"}, "cwd"),
                              ({"initiation": "own_initiative"}, "user_asked"),
                              ({"prompt": "harness takeover: other"}, "takeover: orch")):
             found = self.gate(START_TOOL, {**START, **change})
