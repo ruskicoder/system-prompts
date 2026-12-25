@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Claude Code status line for the harness.
 
-Reads the status JSON on stdin, caches `rate_limits` for the mode hook, and prints one line:
+Reads the status JSON on stdin, caches `rate_limits` for the mode hook and the context window size
+for the rotation gate, and prints one line:
 model, mode, 5-hour %, weekly %, context %. When the user config names `statusline_wrap`, that
 command runs first with the same input and its output is kept in front of the harness segment.
 """
@@ -47,6 +48,10 @@ def main() -> int:
         data = {}
     quota = cache_rate_limits(data)
     session = h.load_session(data.get("session_id", ""))
+    size = (data.get("context_window") or {}).get("context_window_size")
+    if data.get("session_id") and isinstance(size, int) and session.get("window") != size:
+        session["window"] = size  # prompt hooks get no window size; the gates read this one
+        h.save_session(data["session_id"], session)
     profile, _ = h.resolve_profile("claude", (data.get("workspace") or {}).get("current_dir"), session)
     mode = h.compute_mode(quota, profile["modes"])
     model = (data.get("model") or {}).get("display_name") or "?"

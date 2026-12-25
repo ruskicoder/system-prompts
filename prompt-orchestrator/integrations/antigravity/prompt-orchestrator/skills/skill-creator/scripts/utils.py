@@ -1,6 +1,13 @@
 """Shared utilities for skill-creator scripts."""
 
+import os
 from pathlib import Path
+
+
+def child_env() -> dict[str, str]:
+    """The environment of a headless child. CLAUDECODE goes, so `claude -p` can nest, and the
+    harness governance gates are off, so a measured run behaves as it did without them."""
+    return {**{k: v for k, v in os.environ.items() if k != "CLAUDECODE"}, "PO_HARNESS_GATES": "off"}
 
 
 def parse_skill_md(skill_path: Path) -> tuple[str, str, str]:

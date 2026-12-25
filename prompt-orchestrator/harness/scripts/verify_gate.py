@@ -46,6 +46,8 @@ def run_verify(command: str, root, timeout: int) -> tuple[bool, str]:
 
 
 def main() -> int:
+    if h.gates_off():
+        return 0
     data = h.read_stdin_json()
     config, root = h.find_repo_config(data.get("cwd"))
     command = config.get("verify")

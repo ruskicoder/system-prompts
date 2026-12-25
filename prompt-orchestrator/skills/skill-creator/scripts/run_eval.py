@@ -22,7 +22,7 @@ import uuid
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
-from scripts.utils import parse_skill_md, set_skill_description
+from scripts.utils import child_env, parse_skill_md, set_skill_description
 
 ISOLATED_TOOLS = ["Skill", "Read", "Glob", "Grep"]
 DEFAULT_TIMEOUT = 30
@@ -89,10 +89,8 @@ def run_single_query(
         if model:
             cmd.extend(["--model", model])
 
-        # Remove CLAUDECODE env var to allow nesting claude -p inside a
-        # Claude Code session. The guard is for interactive terminal conflicts;
-        # programmatic subprocess usage is safe.
-        env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+        # child_env() drops CLAUDECODE, so claude -p can nest inside a Claude Code session.
+        env = child_env()
 
         process = subprocess.Popen(
             cmd,
@@ -253,7 +251,7 @@ def run_single_query_isolated(
             cmd.extend(["--model", model])
         cmd.extend(["--tools", *ISOLATED_TOOLS])
 
-        env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+        env = child_env()
         process = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,

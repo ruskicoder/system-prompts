@@ -9,6 +9,13 @@
     harnessctl.py ci-install --rules all|ID[,ID...] [--repo DIR] [--profile own|external] [--host-kind github|gitlab|forgejo] [--runner-label L] [--prose-skip GLOB ...] [--dry-run]
     harnessctl.py review brief --orchestrator ID (--pr N | --range BASE..HEAD) [--repo DIR] [--profile generic|rewrite] [--remote NAME] [--base REF] [--out FILE]
     harnessctl.py review verify --report FILE|- (--pr N | --ref REF) [--repo DIR] [--remote NAME]
+    harnessctl.py rotate snapshot|check|verify|status [--session ID]
+    harnessctl.py intent propose --restate TEXT [--path P ...] [--target T ...] [--class C ...] [--session ID]
+    harnessctl.py intent show [--session ID]
+    harnessctl.py decide TEXT [--undo TEXT] [--session ID]     log a choice no tool call shows
+    harnessctl.py park --question TEXT [--action TEXT] [--session ID]
+    harnessctl.py parked [--session ID]
+    harnessctl.py risk --tool Bash --command CMD | --tool Write --file PATH [--cwd DIR]
 
 `set-profile` re-renders the installed Claude or Codex agents for the new profile, so agent
 model fields always match the active plan.
@@ -18,6 +25,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -148,6 +156,103 @@ def cmd_review(args) -> int:
     return review_brief.run(args)
 
 
+def session_ctx(args):
+    """The session the command acts on: --session, else the id Claude Code puts in tool shells."""
+    import ledger
+    sid = args.session or os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not sid:
+        raise SystemExit("no session id: pass --session <id>")
+    return sid, ledger
+
+
+def cmd_rotate(args) -> int:
+    import rotation
+    sid, ledger = session_ctx(args)
+    with h.lock(sid):
+        ctx = ledger.Ctx(sid)
+        if args.rotate_cmd == "snapshot":
+            try:
+                path = rotation.snapshot(ctx)
+            except ValueError as exc:
+                print(exc, file=sys.stderr)
+                return 2
+            ctx.save()
+            print(f"lineage: {ctx.lineage['id']}\ncharter: {(ctx.ldir / 'charter.md').as_posix()}\n"
+                  f"handover: {path.as_posix()}\ntakeover line: {rotation.takeover_line(ctx.lineage['id'])}")
+            return 0
+        if args.rotate_cmd == "check":
+            problems = rotation.check(ctx)
+            print("\n".join(["handover rejected:", *problems]) if problems else
+                  f"handover ready. Takeover line: {rotation.takeover_line(ctx.lineage['id'])}")
+            return 1 if problems else 0
+        if args.rotate_cmd == "verify":
+            ok, lines = rotation.verify(ctx)
+            ctx.save()
+            print("\n".join(lines))
+            return 0 if ok else 1
+        print(json.dumps({"lineage": (ctx.lineage or {}).get("id"), "folder": str(ctx.ldir or ""),
+                          "window": ctx.session.get("window"), "handed_over": rotation.handed_over(ctx),
+                          "stage": ctx.rot.get("stage"), "upper": bool(ctx.scope.get("upper")),
+                          "tokens": rotation.context_tokens(ctx.session.get("transcript"))}, indent=2))
+        return 0
+
+
+def cmd_intent(args) -> int:
+    import intent
+    sid, ledger = session_ctx(args)
+    with h.lock(sid):
+        ctx = ledger.Ctx(sid)
+        if args.intent_cmd == "propose":
+            cfg = h.table("intent", ctx.session.get("cwd"))
+            contract = intent.propose(ctx.scope, args.restate, args.path, args.target, args.cls,
+                                      cfg["max_scope_entries"])
+            ctx.save()
+            print("recorded. Show the user this restatement in your reply: " + args.restate)
+            if contract["needs_yes"]:
+                print("The scope is wide or widened: ask for a yes and end your turn.")
+            if not ctx.ldir:
+                print("note: contracts gate sessions that have a role ('harness role: <name>').")
+            return 0
+        print(json.dumps(ctx.scope.get("contract"), indent=2))
+        return 0
+
+
+def cmd_decide(args) -> int:
+    sid, ledger = session_ctx(args)
+    with h.lock(sid):
+        ctx = ledger.Ctx(sid)
+        row = ledger.add_decision(ctx, args.text, 2, source="model", undo=args.undo)
+        ctx.save()
+    print(f"logged {row['id']}")
+    return 0
+
+
+def cmd_park(args) -> int:
+    sid, ledger = session_ctx(args)
+    with h.lock(sid):
+        ctx = ledger.Ctx(sid)
+        item = ledger.park(ctx, args.question, args.action)
+        ctx.save()
+    print(f"parked {item['id']}")
+    return 0
+
+
+def cmd_parked(args) -> int:
+    sid, ledger = session_ctx(args)
+    rows = ledger.parked(ledger.Ctx(sid))
+    print("\n".join(f"{r['id']} [{r['state']}] {r['question']}" + (f" -> {r['reply']}" if r['reply'] else "")
+                    for r in rows) or "nothing parked")
+    return 0
+
+
+def cmd_risk(args) -> int:
+    import risk
+    tool_input = {"command": args.command} if args.command is not None else {"file_path": args.file}
+    verdict = risk.evaluate(args.tool, tool_input, args.cwd or os.getcwd())
+    print(verdict.line())
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -193,7 +298,38 @@ def main(argv=None) -> int:
     q.add_argument("--ref", help="git ref of the current head instead of a pull request")
     q.add_argument("--remote", default="origin", help="git remote that holds the pull request")
     p.set_defaults(func=cmd_review)
+    def with_session(command):
+        command.add_argument("--session", help="default: CLAUDE_CODE_SESSION_ID")
+        return command
+
+    p = with_session(sub.add_parser("rotate", help="handover snapshot, check, verify and status"))
+    p.add_argument("rotate_cmd", choices=("snapshot", "check", "verify", "status"))
+    p.set_defaults(func=cmd_rotate)
+    p = with_session(sub.add_parser("intent", help="record or show the intent contract"))
+    p.add_argument("intent_cmd", choices=("propose", "show"))
+    p.add_argument("--restate", default="")
+    p.add_argument("--path", action="append", default=[])
+    p.add_argument("--target", action="append", default=[])
+    p.add_argument("--class", dest="cls", action="append", default=[])
+    p.set_defaults(func=cmd_intent)
+    p = with_session(sub.add_parser("decide", help="log a decision no tool call shows"))
+    p.add_argument("text")
+    p.add_argument("--undo", default="")
+    p.set_defaults(func=cmd_decide)
+    p = with_session(sub.add_parser("park", help="park a question for the user"))
+    p.add_argument("--question", required=True)
+    p.add_argument("--action", default="")
+    p.set_defaults(func=cmd_park)
+    with_session(sub.add_parser("parked")).set_defaults(func=cmd_parked)
+    p = sub.add_parser("risk", help="print the blast radius of one call")
+    p.add_argument("--tool", default="Bash")
+    p.add_argument("--command")
+    p.add_argument("--file")
+    p.add_argument("--cwd")
+    p.set_defaults(func=cmd_risk)
     args = parser.parse_args(argv)
+    if args.cmd == "intent" and args.intent_cmd == "propose" and not args.restate.strip():
+        parser.error("intent propose needs --restate")
     return args.func(args)
 
 

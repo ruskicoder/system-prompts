@@ -35,10 +35,13 @@ class TempHome(unittest.TestCase):
         self.home.mkdir()
         self.env = {**os.environ, "HOME": str(self.home), "PO_HARNESS_HOME": str(Path(tmp.name) / "po"),
                     "USERPROFILE": str(self.home)}
-        self.env.pop("CODEX_HOME", None)
-        self.saved = {k: os.environ.get(k) for k in ("HOME", "PO_HARNESS_HOME", "USERPROFILE", "CODEX_HOME")}
+        dropped = ("CODEX_HOME", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PROJECT_DIR", "PO_HARNESS_GATES",
+                   "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME")
+        self.saved = {k: os.environ.get(k) for k in ("HOME", "PO_HARNESS_HOME", "USERPROFILE", *dropped)}
+        for key in dropped:
+            self.env.pop(key, None)
+            os.environ.pop(key, None)
         os.environ.update({k: self.env[k] for k in ("HOME", "PO_HARNESS_HOME", "USERPROFILE")})
-        os.environ.pop("CODEX_HOME", None)
         self.addCleanup(self.restore_env)
 
     def restore_env(self):
@@ -347,12 +350,12 @@ class CiInstallTests(TempHome):
 class RenderTests(unittest.TestCase):
     def test_every_tool_renders_with_marker(self):
         agents = render.load_agents()
-        self.assertEqual(19, len(agents))
+        self.assertEqual(20, len(agents))
         with tempfile.TemporaryDirectory() as tmp:
             for tool, profiles in render.TOOL_PROFILES.items():
                 for name in profiles:
                     files = render.render_tool(tool, name, Path(tmp) / tool / name, agents)
-                    self.assertEqual(19, len(files))
+                    self.assertEqual(20, len(files))
                     for path in files:
                         self.assertIn(h.MARKER, path.read_text())
 
@@ -413,7 +416,7 @@ class InstallerTests(TempHome):
         self.assertIn("statusline.py", settings["statusLine"]["command"])
         self.assertEqual("my-status.sh", h.user_config()["statusline_wrap"])
         self.assertIn("SessionStart", settings["hooks"])
-        self.assertEqual(2, len(settings["hooks"]["PreToolUse"]))
+        self.assertEqual(3, len(settings["hooks"]["PreToolUse"]))  # the user's own, fable gate, governance gate
         self.assertIn("@HARNESS.md", (claude / "CLAUDE.md").read_text())
         self.assertEqual("my own reviewer\n", (claude / "agents" / "reviewer.md").read_text())
         self.assertTrue(any("skipped" in n and "reviewer.md" in n for n in notes))
@@ -422,7 +425,7 @@ class InstallerTests(TempHome):
         self.assertFalse(legacy.exists())
         self.assertEqual("claude-max", h.user_config()["profiles"]["claude"])
         self.assertTrue((ih.data_home() / "scripts" / "mode_hook.py").exists())
-        self.assertEqual(1, len(settings["hooks"]["Stop"]))
+        self.assertEqual(2, len(settings["hooks"]["Stop"]))  # verify gate and audit gate
 
         ih.uninstall_tool("claude")
         self.assertEqual(original, json.loads((claude / "settings.json").read_text()))
@@ -430,7 +433,8 @@ class InstallerTests(TempHome):
         self.assertFalse((claude / "agents" / "ingest.md").exists())
         self.assertTrue((claude / "agents" / "reviewer.md").exists())
         self.assertEqual("legacy rules\n", legacy.read_text())
-        self.assertFalse(ih.data_home().exists())
+        left = sorted(p.relative_to(ih.data_home()).as_posix() for p in ih.data_home().rglob("*") if p.is_file())
+        self.assertEqual(sorted(f"scripts/{name}" for name in ih.ENTRY_POINTS), left)  # no-op hook stubs only
 
     def test_codex_install(self):
         codex = self.home / ".codex"

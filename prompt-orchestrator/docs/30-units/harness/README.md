@@ -3,7 +3,7 @@ id: units.harness
 type: section
 status: draft
 owner: Do Dang Khoa
-summary: "Optional model-tier and plan-aware layer: tiered agents, plan profiles, power modes, frontier gate, verify gate."
+summary: "Optional layer with tiered agents, plan profiles, power modes, frontier and verify gates, and the governance gates."
 kind: module
 sources: [harness/**, install/spec.json, tools/installer/**]
 verified: {commit: 804713c, date: 2026-11-10}
@@ -19,7 +19,7 @@ an optional layer; a core-only install behaves as before.
 
 ## Responsibilities
 - `harness/HARNESS.md`: overlay loaded after `AGENTS.md`; supersedes core sections E, F and M (decision 0002). Section 4 also requires cloud and remote workers to write their report to a file on their branch, puts third-party skills from opt-in packs (procable and others) below communication-tone, checks available memory against a host limit before a local spawn, and runs `issue-checker` in the same tick as `reviewer`, posting and closing only under the user's standing grant. Section 5 makes a graded, submitted or sent document done only after its genre skill, `concision-and-logic` and a `human` audit with `draft_scan.py` (and `check_refs.py` when it has references), makes the `ui-ux-philosophy` visual check part of done for every UI change and the `diagram-check-loop` workflow part of done for every figure change, and lets a release ship only with no known gaps (for LLM evals: no failure that repeats across runs, every expectation in at least 2 of 3 runs, every trigger result right).
-- `harness/agents/*.md`: 17 canonical agents. Each declares a tier (`frontier`, `lead`, `worker`, `light`), an effort (`medium`, `high`, `xhigh`; never `low`) and read or write access.
+- `harness/agents/*.md`: 20 canonical agents. Agents declare one tier (`frontier`, `lead`, `worker`, `light`), one effort (`medium`, `high`, `xhigh`; never `low`) and read or write access. <!-- prose-allow -->
 - `harness/profiles/*.toml`: `claude-max`, `claude-pro`, `codex-plus`, `api`, `free` map tiers to models and hold mode thresholds and fan-out caps (decision 0003).
 - `harness/scripts/`: standard-library Python 3.11+ runtime.
   - `statusline.py` caches Claude `rate_limits` and shows model, mode, 5-hour %, weekly % and context %.
@@ -30,6 +30,8 @@ an optional layer; a core-only install behaves as before.
   - `codex_bridge.py` reads Codex plan usage and models from `codex app-server` (`account/rateLimits/read`, `model/list`).
   - `harnessctl.py` backs `/autosetup`: set the profile, cache usage-tool data, discover Codex models, re-render agents. `ci-install --rules` installs the rule job with only the rules the user picks.
   - `render.py` renders agents per tool; `install_harness.py` installs, records a manifest and uninstalls.
+  - `gate.py` (PreToolUse) and `audit_gate.py` (Stop, SubagentStop) are the governance gates. `risk.py`, `rotation.py`, `intent.py` and `ledger.py` hold the logic (see Governance gates).
+- `harness/skills/governance.md`: the rules behind the governance hooks, loaded on demand so the overlay stays within 160 lines.
 - `harness/skills/autosetup.md`: the `/autosetup` skill. Plans change and no local file names the plan, so hooks never detect it.
 - `harness/workflows/`: `pr-sweep` and `refactor-fanout`, started only when the user asks.
 - `harness/dist/`: generated per tool and profile by `tools/generate_integrations.py`. The installers no longer read it; they run `install_harness.py`, which renders agents for the chosen profile.
@@ -45,6 +47,54 @@ an optional layer; a core-only install behaves as before.
 
 Pace is percent used minus percent of the window elapsed. Mode never changes effort and never
 triggers the frontier tier.
+
+## Governance gates
+
+The gates run in Claude Code only, and only for sessions that started after the install. Hooks fail
+open and stay silent when nothing applies.
+
+| Gate | What the hooks do | Config table |
+|---|---|---|
+| Blast radius | score five factors per tool call; log T2, ask on T3, deny T3 in a subagent | `[risk]` with `mode`, `unknown_bash_tier`, `rules` |
+| Rotation | warn at 55 and 60 percent, block and drive the handover at 65; upper mode 65, 70, 75; ceiling 75 in code | `[rotation]` with `warn_pcts`, `block_pct`, `upper_warn_pcts`, `upper_block_pct`, `block_sessions`, `budget_tokens` |
+| Intent | in role sessions, require a recorded contract, confirmed by the user's reply when the scope is empty, wide, widened or rejected | `[intent]` with `mode`, `max_scope_entries`, `affirmatives` |
+| Decisions | push the unreported rows into the chat at Stop | none |
+| Focus | remind the model of the open work when a prompt arrives; push once at Stop after a status answer | `[focus]` with `enabled`, user config only |
+| AFK | park T3, drift and unconfirmed intent; replay when AFK ends | `[afk]` with `max_hours`, `clarify_tier`, `clarify_frontier`, `clarify_max_runs` |
+
+Repo config may only tighten a gate. `enabled`, `budget_tokens`, the handover tool lists and the
+affirmative words are read from the user config alone.
+
+Turn the gates off with `[rotation] enabled = false`, `mode = "off"` in `[risk]` and `[intent]`, or the
+environment variable `PO_HARNESS_GATES=off`.
+
+Limits:
+
+- The Bash table guards against accidents, and a script can evade the table.
+- Wrong readings inside the declared scope stay invisible to the gates.
+- The hooks see the window size on tool calls and at Stop. CLI 2.1.317 sends no size, so the gates then
+  take the status line cache, else `budget_tokens`, else 200000 tokens for Haiku and 1000000 for other
+  models. On that CLI, a 200k window on another model blocks late.
+- Text that reaches another session through a file, such as `claude -p` reading a prompt from disk, can
+  still carry a user-only phrase.
+
+The gate approves these calls without a permission prompt, and the user's permission rules keep the rest.
+
+- Read of the session's lineage folder, and Write or Edit of the charter, handover and receipt by the holder.
+- Read of the handover's `Read first` files during verify, except private files (credentials, key files and hidden folders under the home folder).
+- One plain `harnessctl.py rotate`, `intent`, `decide`, `park` or `parked` command for the session, with no chaining, redirect or expansion.
+- The successor start of a due rotation, in the printed form.
+
+## Focus keeper
+
+The gate records the latest plan or task list (`TodoWrite`, `TaskCreate`, `TaskUpdate`, the desktop
+`update_plan`) and started sessions, beside the confirmed contract. With open work, a prompt gets a
+block under 600 characters naming the task, the step in progress, the remaining steps and what is
+outstanding. After a status question, with a step in progress, nothing in the background and no
+question in the reply, Stop blocks once and names the step.
+
+The record ends on "stop", "cancel" or an explicit switch such as "new task" in the user's words, and
+on a `new_task` plan scope. Other new requests replace the record when the model updates the plan.
 
 ## Per-tool support
 
