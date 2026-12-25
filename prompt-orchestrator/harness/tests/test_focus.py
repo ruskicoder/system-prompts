@@ -113,17 +113,6 @@ class FocusTests(Gov):
         self.gate("mcp__ccd_session__start_session", {"title": "review the parser", "initiation": "offer"})
         self.assertIn("session review the parser", self.prompt("status?"))
 
-    def test_the_handover_carries_the_record_to_the_successor(self):
-        folder = self.role()
-        self.plan()
-        self.fill(folder)
-        text = (folder / "001-handover.md").read_text()
-        self.assertIn("step in progress: fix the lexer", text)
-        self.assertIn("remaining steps: add the test", text)
-        out = self.successor()
-        self.assertIn("fix the lexer", out)
-        self.assertEqual("fix the lexer", focus.open_work(ledger.Ctx("s2").scope)["current"])
-
     def test_subagents_are_exempt_and_the_config_is_user_only(self):
         self.gate(PLAN, {"items": ITEMS}, agent_id="ag1")
         self.assertEqual({}, self.record())

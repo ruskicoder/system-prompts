@@ -1,19 +1,16 @@
 """State the gates share: the session and lineage scope, the decision log, parked items and AFK.
 
-The scope is the lineage state when the session belongs to one, else a table in the session state, so
-a successor inherits upper mode, AFK and the contract. Hooks write this state. The gate
-refuses model edits of these files.
+The scope is the lineage state when the session has a role, else a table in the session state. Hooks
+write this state. The gate refuses model edits of these files.
 """
 from __future__ import annotations
 
-import contextlib
 import json
 import re
 import time
 from pathlib import Path
 
 import harness_lib as h
-import successor
 
 STATE_FILE = "state.json"
 TABLE_ROWS = 15
@@ -39,9 +36,6 @@ class Ctx:
         self.ldir = Path(folder) if folder else None
         self.lineage = (h.read_json(self.ldir / STATE_FILE, {}) or {}) if self.ldir else None
         self._saved = self._snapshot()
-        if sid:
-            with contextlib.suppress(Exception):  # a hook never fails on the app's records
-                successor.inherit(self)
 
     def _snapshot(self):
         return json.dumps([self.session, self.lineage], sort_keys=True, default=str)
@@ -87,6 +81,21 @@ class Ctx:
             if rows:
                 write_rows(folder / name, read_rows(folder / name) + rows)
                 (old_logs / name).unlink(missing_ok=True)
+
+
+def new_role(ctx: Ctx, role: str, cwd=None) -> str:
+    """A folder for the role's contract, decisions and parked items. Returns its name."""
+    base = lineage_base(cwd)
+    stem, number = slug(role), 1
+    while True:
+        name = stem if number == 1 else f"{stem}-{number}"
+        try:
+            (base / name).mkdir(parents=True)
+            break
+        except FileExistsError:
+            number += 1
+    ctx.join(base / name, {"id": name, "role": role, "auto": False, "holder": ctx.sid})
+    return name
 
 
 # ---------------------------------------------------------------- JSON lines

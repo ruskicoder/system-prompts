@@ -1,6 +1,6 @@
 """Focus keeper: remember the open work, so an interrupting question does not lose the thread.
 
-The record lives in the scope (the lineage state for a role session), so a successor inherits it.
+The record lives in the scope (the lineage state for a role session).
 The gate feeds it from the plan and task tools, the prompt hook reminds the model of it, and the
 Stop hook pushes once when a status answer ends the turn with a step still in progress.
 """
@@ -91,7 +91,7 @@ def record(scope: dict, sid: str, tool: str, given: dict) -> None:
                 item["title"] = clip(given["subject"], 200)
     elif tool.endswith("__update_plan"):
         update_plan(kept, sid, given)
-    elif "harness takeover:" not in str(given.get("prompt", "")):
+    else:
         kept["started"] = (kept.get("started", []) + [clip(given.get("title") or "session", 60)])[-5:]
 
 
@@ -120,15 +120,6 @@ def reminder(work: dict) -> str:
         body += f" Outstanding: {clip('; '.join(work['outstanding']), 70)}."
     head = "[harness focus: "
     return f"{head}{body[:LIMIT - len(head) - len(RULE) - 2]} {RULE}]"
-
-
-def snapshot_lines(scope: dict) -> list[str]:
-    work = open_work(scope)
-    if not work:
-        return ["- open work: none recorded"]
-    return [f"- open task: {clip(work['task'], 300)}", f"- step in progress: {work['current'] or 'none'}",
-            f"- remaining steps: {'; '.join(work['left']) or 'none'}",
-            f"- outstanding: {'; '.join(work['outstanding']) or 'none'}"]
 
 
 # ---------------------------------------------------------------- the two hooks

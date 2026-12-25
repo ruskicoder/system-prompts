@@ -193,12 +193,12 @@ The harness saves tokens moderately without starving work: it spends unused quot
 
 1. THE gates SHALL let commits, pushes, merges, deploys, releases, host access, installs, service restarts, messages and session starts run for sessions and subagents. <!-- prose-allow -->
 2. WHEN a call is on the catastrophic list or writes harness state, config or hook settings, THE gate SHALL ask an attended user with permission prompts on, and SHALL deny otherwise. <!-- prose-allow -->
-3. WHEN context reaches the rotation percentage THE hooks SHALL push the rotation and SHALL NOT deny a call, refuse a start or lock the old chat, and THE Stop hook SHALL push at most twice per turn. <!-- prose-allow -->
+3. WHEN context reaches the rotation percentage THE hooks SHALL tell the session to hand over and SHALL NOT deny, rewrite or check a call for the rotation. <!-- prose-allow -->
 4. THE rotation percentage SHALL NOT exceed 75 under any setting, defer, grant or mode. <!-- prose-allow -->
-5. WHEN the successor of a session starts THE hooks SHALL add the takeover line and the next name to the start, and SHALL inject the charter, the handover and the path of the previous transcript into the successor.
+5. THE handover SHALL be the session's own work, a handover file and a `start_session` call, and THE old chat SHALL stay.
 6. THE intent contract SHALL be confirmed only by the user's own words, and THE gate SHALL refuse user-only phrases in model-written input. <!-- prose-allow -->
 7. WHILE AFK is on THE gates SHALL park stopped calls, drift and unconfirmed intent and SHALL NOT ask the user. <!-- prose-allow -->
-8. THE hooks SHALL NOT deny or prompt a session that started before the install, unless the user opts in with a role or a takeover. <!-- prose-allow -->
+8. THE hooks SHALL NOT deny or prompt a session that started before the install, unless the user opts in with a role. <!-- prose-allow -->
 9. THE hooks SHALL exit 0 on internal errors.
 10. THE repo config SHALL NOT loosen a gate. <!-- prose-allow -->
 11. WHEN a prompt arrives with open work THE hooks SHALL add a reminder under 600 characters, and WHEN a status answer ends the turn with a step in progress THE Stop hook SHALL push once.

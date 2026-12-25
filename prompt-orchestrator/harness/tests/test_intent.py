@@ -117,7 +117,7 @@ class AfkTests(Gov):
         self.assertIn("AFK ended", out)
         self.assertIn("| D-1 |", out)
         self.assertIn("Parked P-1", out)
-        self.assertNotIn("AFK ended", self.prompt("harness rotate: normal"))
+        self.assertNotIn("AFK ended", self.prompt("harness bypass: on"))
         self.assertIn("Next parked P-2", self.prompt("push it tomorrow"))
         first, second = ledger.parked(self.ctx())
         self.assertEqual(("answered", "push it tomorrow", "asked"), (first["state"], first["reply"], second["state"]))

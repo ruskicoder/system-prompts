@@ -178,13 +178,6 @@ class GateRiskTests(Gov):
         self.assertIn("5 more row(s)", out)
         self.assertNotIn("| D-16 |", out)
 
-    def test_a_retired_predecessor_reports_only_its_own_rows(self):
-        self.handover()
-        self.successor()
-        self.ctl("decide", "successor choice", sid="s2")
-        self.assertNotIn("successor choice", json.dumps(self.stop()))
-        self.assertIn("successor choice", self.stop(sid="s2")["reason"])
-
     def test_decide_adds_a_row(self):
         self.assertIn("logged D-1", self.ctl("decide", "kept the old API name", "--undo", "rename").stdout)
         self.assertIn("kept the old API name", self.stop()["reason"])

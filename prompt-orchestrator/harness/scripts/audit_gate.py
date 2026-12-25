@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Stop and SubagentStop hook: push an unfinished rotation, show open questions as a dialog and get the
+"""Stop and SubagentStop hook: give the rotation notice, show open questions as a dialog and get the
 decision table into the chat.
 
-On Stop it blocks at most twice per turn for a rotation and once for unreported decisions, then
+On Stop it blocks once for a due rotation notice and once for unreported decisions, then
 yields and shows the table as a system message. On SubagentStop it reads the intent-clarifier's
 verdict and nothing else.
 """
@@ -42,8 +42,6 @@ def audit(ctx: ledger.Ctx, data: dict) -> tuple[str, str]:
     if ledger.afk_active(ctx.scope):
         return "", ""
     pending = [r for r in ledger.decisions(ctx) if not r.get("reported")]
-    if rotation.handed_over(ctx):  # the successor reports its own rows and the ones it inherited
-        pending = [r for r in pending if r.get("session") == ctx.sid]
     waiting = ctx.session.pop("audit_blocked", [])
     path = ctx.folder() / "decisions.jsonl"
     active = bool(data.get("stop_hook_active"))
@@ -115,7 +113,7 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict:
                                  for t in [*(data.get("background_tasks") or []), *(data.get("session_crons") or [])]]
     cwd = data.get("cwd")
     cfg = h.table("rotation", cwd)
-    push = rotation.stop_block(ctx, data, cfg) if rotation.enabled(ctx, cwd) else ""
+    push = rotation.notice(ctx, data, cfg, "stop") if rotation.enabled(ctx, cwd) else ""
     reason, message, question = "", "", ""
     away = ledger.afk_active(ctx.scope)
     with contextlib.suppress(Exception):  # the dialog check never costs the other reasons
@@ -127,7 +125,7 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict:
             reason, message = audit(ctx, data)
     nudge = ""
     with contextlib.suppress(Exception):  # the focus push never costs the other reasons
-        if h.table("focus", cwd)["enabled"] and not push and not question and not rotation.handed_over(ctx):
+        if h.table("focus", cwd)["enabled"] and not push and not question:
             nudge = focus.stop_reason(ctx.scope, ctx.session.get("focus_turn", {}), data)
     out = {}
     if push or reason or nudge or question:

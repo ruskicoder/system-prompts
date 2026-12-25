@@ -9,7 +9,7 @@ summary: "Install layout, runtime state, hook contracts and session flow."
 ## Structure
 - Source: `harness/` in the repo. Installed home: `~/.local/share/prompt-orchestrator/harness/` (`%LOCALAPPDATA%\prompt-orchestrator\harness\` on Windows) holds `scripts/`, `profiles/`, `agents/`, `skills/`, `critical.toml` and `HARNESS.md`. Hooks run from there.
 - User config: `~/.config/prompt-orchestrator/harness.toml` (`[profiles] claude`, `codex`, `plan_source`, `plan_set_at`, `statusline_wrap`). Repo config: `.harness.toml` (`verify`, `verify_timeout`, `profile`, `ci_profile`, `[critical]`).
-- The governance state lives in `~/.local/state/prompt-orchestrator/lineage/<name>/` (`charter.md`, `NNN-handover.md`, `NNN-receipt.md`, `state.json`, `decisions.jsonl`, `parked.jsonl`). Sessions without a role keep the logs under `logs/<session>/`. `[rotation] dir` moves the lineage folder. The gate refuses model writes to state, config and the install folder.
+- The governance state lives in `~/.local/state/prompt-orchestrator/lineage/<name>/` (`state.json`, `decisions.jsonl`, `parked.jsonl`). Sessions without a role keep the logs under `logs/<session>/`. `[rotation] dir` moves the lineage folder. The gate refuses model writes to state, config and the install folder.
 - State: quota cache `~/.cache/prompt-orchestrator/quota-<provider>.json`; sessions, Fable run count, install manifest and backups under `~/.local/state/prompt-orchestrator/`. `PO_HARNESS_HOME` relocates all of them (tests use it).
 - Profile order: session override, repo `.harness.toml`, user config, fallback (`claude-pro` or `codex-plus`) with a tag asking for `/autosetup`.
 
@@ -19,9 +19,9 @@ summary: "Install layout, runtime state, hook contracts and session flow."
 3. UserPromptSubmit: `mode_hook.py prompt` records a Fable command or a session profile, and prints a tag only on change.
 4. PreToolUse `Agent|Task`: `fable_gate.py` denies unauthorized frontier spawns and counts allowed ones.
 5. Stop and SubagentStop: `verify_gate.py` fingerprints the git tree and runs `verify` when it changed since the last pass.
-6. On PreToolUse, `gate.py` checks rotation, intent and blast radius, in that order. Rotation and intent add reminders and deny nothing. The hook answers `deny` or `ask` for the stop list and protected files (`catastrophe.py`), adds context, and answers `allow` for harness housekeeping alone (`housekeeping.py`).
-7. On Stop and SubagentStop, `audit_gate.py` pushes an unfinished rotation (at most 2 continuations per turn), blocks once for unreported decisions and records the intent-clarifier verdict.
-8. On UserPromptSubmit and SessionStart, `mode_hook.py` reads the `harness` phrases, confirms the contract, replays parked items, injects the takeover, re-injects the charter after a compaction and adds the focus reminder.
+6. On PreToolUse, `gate.py` adds the rotation notice, then checks intent and blast radius. Rotation and intent deny nothing. The hook answers `deny` or `ask` for the stop list and protected files (`catastrophe.py`), adds context, and answers `allow` for harness housekeeping alone (`housekeeping.py`).
+7. On Stop and SubagentStop, `audit_gate.py` gives the rotation notice, blocks once for unreported decisions and records the intent-clarifier verdict.
+8. On UserPromptSubmit and SessionStart, `mode_hook.py` reads the `harness` phrases, confirms the contract, replays parked items, gives the rotation notice and adds the focus reminder.
 
 ## States
 Mode is computed per call from the cache; nothing persists except `last_mode` per session, so a

@@ -11,6 +11,7 @@ import datetime as dt
 import json
 import os
 import re
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -34,10 +35,7 @@ DEFAULT_MODES = {"surplus_pace": -15, "conserve_pace": 10, "conserve_five_hour":
 DEFAULT_FANOUT = {"surplus": 6, "normal": 4, "conserve": 2, "critical": 0}
 # Governance tables. The user config overrides these defaults. A repo `.harness.toml` may only tighten them.
 GOVERNANCE = {
-    "rotation": {"enabled": True, "warn_pcts": [55, 60], "block_pct": 65, "upper_warn_pcts": [65, 70],
-                 "upper_block_pct": 75, "budget_tokens": 0, "block_sessions": "all", "defer_pct": 5,
-                 "max_defers": 2, "handover_tools": ["ToolSearch", "mcp__ccd_session__start_session"],
-                 "takeover_gate_tools": ["mcp__ccd_session__start_session"], "dir": ""},
+    "rotation": {"enabled": True, "warn_pcts": [55, 60], "block_pct": 65, "budget_tokens": 0, "dir": ""},
     "risk": {"mode": "enforce", "unknown_bash_tier": 2, "rules": []},
     "intent": {"mode": "enforce", "max_scope_entries": 8, "affirmatives": []},
     "afk": {"max_hours": 12, "clarify_tier": "lead", "clarify_frontier": False, "clarify_max_runs": 3},
@@ -68,9 +66,7 @@ def _raise_only_rules(value, base):
 
 # The keys a repo may touch, each with the merge that keeps the stricter side. The rest are user-only.
 TIGHTEN = {
-    "rotation": {"warn_pcts": _earlier, "upper_warn_pcts": _earlier, "block_pct": _lower,
-                 "upper_block_pct": _lower, "defer_pct": lambda v, b: max(0, min(v, b)),
-                 "max_defers": lambda v, b: max(0, min(v, b)), "block_sessions": _only("all")},
+    "rotation": {"warn_pcts": _earlier, "block_pct": _lower},
     "risk": {"mode": _only("enforce"), "unknown_bash_tier": max, "rules": _raise_only_rules},
     "intent": {"mode": _only("enforce"), "max_scope_entries": _lower},
     "afk": {"max_hours": _lower, "clarify_max_runs": lambda v, b: max(0, min(v, b))},
@@ -436,6 +432,20 @@ def hook_safe(main) -> None:
 
 
 # ---------------------------------------------------------------- governance config
+
+def python_exe() -> str:
+    exe = Path(sys.executable or ("py" if os.name == "nt" else "python3")).as_posix()
+    return shlex.quote(exe)
+
+
+def ctl_path() -> Path:
+    return HARNESS_HOME / "scripts" / "harnessctl.py"
+
+
+def ctl() -> str:
+    """The command line that runs this harness's own tool."""
+    return f"{python_exe()} {shlex.quote(ctl_path().as_posix())}"
+
 
 def gates_off() -> bool:
     return os.environ.get(KILL_SWITCH, "").strip().lower() in ("off", "0", "false")

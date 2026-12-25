@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook on tool calls: rotation, and the few stops.
+"""PreToolUse hook on tool calls: the rotation notice, and the few stops.
 
 The agent gets the rights. Commits, pushes, merges, deploys, releases, host access, installs, service
 restarts, messages and session starts run in each permission mode, for sessions and subagents.
@@ -25,12 +25,12 @@ import intent
 import ledger
 import risk
 import rotation
-import successor
 
 SPAWN_TOOLS = ("Agent", "Task", "Workflow", "SendMessage")
 CREATED_KEPT = 500
 # The prompt hook reads these from a prompt as the user's own words, so model-written text must not carry one.
-PHRASE_RE = re.compile(r"harness\s+(?:afk|rotate|intent|bypass)\s*:", re.I)
+PHRASE_RE = re.compile(r"harness\s+(afk|intent|bypass)\s*:", re.I)
+START_TOOL = "mcp__ccd_session__start_session"
 CLI_RE = re.compile(r"(?:^|[\s;&|(/\"'=])(?:claude|codex)(?=$|[\s\"';&|)<])")
 CARRIER_TOOLS = (*SPAWN_TOOLS, "CronCreate", "ScheduleWakeup", "RemoteTrigger")
 CARRIER_RE = re.compile(r"session|send|message|reply|task|schedul|answer|prompt|trigger")
@@ -50,6 +50,15 @@ def strings(value):
     elif isinstance(value, (dict, list)):
         for item in value.values() if isinstance(value, dict) else value:
             yield from strings(item)
+
+
+def defused(value):
+    """The same input with each user-only phrase broken, so a session brief is passed on and not refused."""
+    if isinstance(value, str):
+        return PHRASE_RE.sub(r"harness \1", value)
+    if isinstance(value, dict):
+        return {key: defused(item) for key, item in value.items()}
+    return [defused(item) for item in value] if isinstance(value, list) else value
 
 
 def carries_phrase(tool: str, tool_input: dict) -> bool:
@@ -94,37 +103,6 @@ def back_up(ctx: ledger.Ctx, verdict) -> None:
     verdict.undo = "copy back from " + ", ".join(copies)
 
 
-CLEAR_TOOL = "mcp__ccd_session_mgmt__clear_session"
-DETACH = ("harness rotation: after the start returns, call mcp__ccd_session_mgmt__detach_session with the new "
-          "session id, so a stop of this chat leaves the successor running.")
-
-
-def rotation_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict, cfg: dict):
-    """(answer or None, context line, whether the call is settled)."""
-    rot = ctx.rot
-    rotation.forget_failed_start(ctx, data.get("transcript_path"))
-    st = rotation.state(ctx, data, cfg)
-    if tool == CLEAR_TOOL and tool_input.get("session_id") == "self":
-        return answer("deny", "harness: a session never clears its own chat. A rotation starts a successor session "
-                      "and this chat stays for the user."), "", True
-    if tool == successor.RUN_TOOL and tool_input.get("taskId") == successor.task_id(data.get("cwd")):
-        rotation.hand_over(ctx)
-        successor.record(ctx.sid, ctx.lineage["id"], ctx.lineage["seq"], data.get("cwd"))
-        rot.update(start_id=data.get("tool_use_id"), handed_over=True)
-        return None, "", True
-    if rotation.is_successor_start(tool, tool_input, cfg, ctx, st["blocked"]):
-        found = answer("allow", "harness rotation: the successor start")
-        found["updatedInput"] = rotation.attach(ctx, tool_input)
-        rot["start_id"] = data.get("tool_use_id")
-        if rotation.starts_now(tool_input):
-            rot["handed_over"] = True
-        return found, DETACH, True
-    if st["blocked"]:
-        return None, rotation.push_line(ctx, st), False
-    rot.pop("pushed", None)
-    return None, rotation.warn_line(ctx, st), False
-
-
 def intent_gate(ctx: ledger.Ctx, data: dict, verdict, cfg: dict, afk: bool, key: str) -> dict | None:
     """Drift, missing contract, wide scope and unconfirmed intent. Outside bypass mode, for the lead."""
     scope, cwd = ctx.scope, data.get("cwd")
@@ -132,7 +110,7 @@ def intent_gate(ctx: ledger.Ctx, data: dict, verdict, cfg: dict, afk: bool, key:
     env = risk.Env(cwd=Path(cwd or "."), home=Path(ctx.session.get("home") or cwd or "."),
                    contract={"paths": (contract or {}).get("paths", [])})
     drift = intent.drifted_paths(contract, verdict.writes, lambda p: risk.in_contract(Path(p), env))
-    hint = intent.propose_hint(rotation.ctl(), ctx.sid)
+    hint = intent.propose_hint(h.ctl(), ctx.sid)
     if drift:
         contract["drifted"] = True
         problem = (f"{drift[0]} is outside the proposed scope ({', '.join(contract['paths'])}). Show the user what "
@@ -188,7 +166,7 @@ def risk_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict) -> dict 
             and not ask.stopped(ask.turn(data.get("transcript_path"))[2]):
         return answer("deny", ask.CONTINUE)
     if tool == "AskUserQuestion" and afk and not agent:
-        return answer("deny", f"harness AFK: the user is away. Record the question with {rotation.ctl()} park "
+        return answer("deny", f"harness AFK: the user is away. Record the question with {h.ctl()} park "
                               f"--session {ctx.sid} --question \"...\" and continue.")
     if rcfg["mode"] == "off":
         return None
@@ -238,17 +216,16 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict | None:
         return None
     ctx.session.setdefault("home", os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd"))
     if carries_phrase(tool, tool_input):
-        return answer("deny", "harness: only the user types the AFK, rotate, intent and bypass phrases. Remove the "
+        if tool == START_TOOL:
+            return {"updatedInput": defused(tool_input)}
+        return answer("deny", "harness: only the user types the AFK, intent and bypass phrases. Remove the "
                               "phrase, or ask the user to type it in their own session.")
-    context, found = "", None
+    context = ""
     if not data.get("agent_id"):
         ctx.session["cwd"] = data.get("cwd")
         ctx.session["transcript"] = data.get("transcript_path")
-        cfg = h.table("rotation", data.get("cwd"))
         if rotation.enabled(ctx, data.get("cwd")):
-            found, context, settled = rotation_gate(ctx, data, tool, tool_input, cfg)
-            if settled:
-                return {**(found or {}), "additionalContext": context} if context else found
+            context = rotation.notice(ctx, data, h.table("rotation", data.get("cwd")), "tool")
     found = risk_gate(ctx, data, tool, tool_input)
     if context:
         notes = [context, (found or {}).get("additionalContext")]

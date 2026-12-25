@@ -84,7 +84,7 @@ class Gov(TempHome):
     def assertPushes(self, found, message=None):
         """The call runs, and the reminder to rotate comes with the result."""
         self.assertPasses(found, message)
-        self.assertIn("rotate snapshot", self.note(found), message)
+        self.assertIn("Rotate now", self.note(found), message)
 
     def assertPasses(self, found, message=None):
         """Not refused and not asked: silent, or approved as housekeeping."""
@@ -120,34 +120,3 @@ class Gov(TempHome):
         if confirm:
             self.assertIn("confirmed", self.prompt("yes", sid))
 
-    def command(self, sub):
-        return f"{rotation.python_exe()} {SCRIPTS.as_posix()}/harnessctl.py rotate {sub} --session {self.sid}"
-
-    def fill(self, folder, claims="- verified: tests pass | evidence: exit 0", verify="1. run git status",
-             read_first="- none"):
-        charter = folder / "charter.md"
-        charter.write_text("# Charter: orch\n\n## Role\norch\n\n## Method\nplan, build, check\n\n## Process\n"
-                           f"review before merge\n\n## Standing instructions\nnone\n\n## Read first\n{read_first}\n")
-        self.assertEqual(0, self.ctl("rotate", "snapshot").returncode)
-        path = next(folder.glob("*-handover.md"))
-        path = sorted(folder.glob("*-handover.md"))[-1]
-        text = path.read_text()
-        start = text.index("## Current plan")
-        path.write_text(text[:start] + "## Current plan\nfix the parser, then add a check\n\n## What worked\n"
-                        "the unit run\n\n## What failed\nnone\n\n## In flight\nparser fix\n\n## Waiting on the user\nnone\n\n"
-                        f"## Claims\n{claims}\n\n## Verify first\n{verify}\n")
-        return path
-
-    def handover(self, name="orch"):
-        """A lineage held by s1 with a handover that passes check."""
-        folder = self.role(name)
-        self.fill(folder)
-        result = self.ctl("rotate", "check")
-        self.assertEqual(0, result.returncode, result.stdout)
-        self.assertEqual("allow", self.decision(self.gate("Read", {"file_path": str(folder / "charter.md")})))  # records the window
-        return folder
-
-    def successor(self, sid="s2", lineage="orch", percent=10):
-        transcript = self.home / f"{sid}.jsonl"
-        self.percent(percent, transcript)
-        return self.prompt(f"harness takeover: {lineage}", sid, transcript=transcript)

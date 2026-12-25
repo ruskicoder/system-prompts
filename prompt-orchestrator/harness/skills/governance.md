@@ -1,6 +1,6 @@
 ---
 name: governance
-description: Rules behind the harness governance hooks (the stop list, decision table, intent contract, context rotation, takeover, AFK). Use when a hook message starts with 'harness', when rotating or taking over a session, or when the user types a harness phrase.
+description: Rules behind the harness governance hooks (the stop list, decision table, intent contract, context rotation and handover, AFK). Use when a hook message starts with 'harness', when rotating or taking over a session, or when the user types a harness phrase.
 ---
 
 # Skill: Governance gates (Claude Code)
@@ -46,37 +46,30 @@ put a choice to the user without one. While AFK is on, park the question.
 
 ## Rotation
 
-The gate warns at 55 and 60 percent of the window. At 65 percent the hooks push the session to rotate.
-The word "rotate" from the user starts a rotation at a small context size too. The hooks deny no tool and refuse no
-start, and the old chat stays usable. Run the steps without asking.
+The hooks only notice the context size. The hooks warn at 55 and 60 percent of the window and, from 65 percent,
+tell the session to rotate. The word "rotate" from the user means the same at a small size. No hook denies,
+rewrites or checks a rotation. Run the handover without asking.
 
-1. Run `harnessctl.py rotate snapshot`.
-2. Fill `charter.md` and the handover file with the plan, what worked, what failed, the user's orders
-   and the work method.
-3. Start the successor with `start_session`, `initiation` `user_asked`, a fresh context and the next
-   name. Write your own brief. The harness adds the takeover line, the next name and the handover.
-4. Move the successor to the top level with `detach_session`, so a stop of the old chat leaves the
-   successor running.
+## Handover
 
-Do not clear the session that rotates, because the user reads the chat. The gate refuses
-`clear_session` on the session itself.
+1. Write a handover file in your shared notes folder, or in the ignored folder of the project. Use these
+   parts.
+   - The state of the user and the standing orders and permissions.
+   - The live state, the current plan and the work queue.
+   - The running sessions with their ids and the open items.
+   - The timers to create again.
+   - What worked, what failed and the work method.
+2. Call `start_session` with `initiation` `user_asked`, a fresh context, `use_worktree` false and the next
+   name, so "Orchestrator 16" follows "Orchestrator 15". The brief names the new session, tells the new
+   session to read the handover file first, and gives your session id.
+3. Call `detach_session` with the new session id, and delete your own timers.
+4. Keep the old chat.
 
-When a message or an automated event started the turn, the app refuses `user_asked`. Then run the
-successor task with the `taskId` the hook prints. The run is a new session that claims the handover with
-no click. Where the hook prints no task, put the takeover line in the reply.
+The successor reads the handover file, adds a "Taken" line to the file, sends the predecessor one message
+and creates the timers.
 
-On one of the user's own turns, the hook can ask you to create the successor task of the project. Create the
-task once with exactly the input shown, because a task saved on such a turn keeps the permission mode.
-
-In upper mode (`harness rotate: upper`) the warnings move to 65 and 70 percent and the rotation point to 75.
-The rotation point stays at or below 75 percent. End a checked claim with `Verified by <evidence>.` and an
-unchecked claim with `Carried from <source>.` `harnessctl.py rotate check` lists the gaps of a handover.
-
-## Takeover
-
-Read the handover and the Read first paths, check the carried claims, then continue the plan. The handover
-names the transcript of the previous session for the full history. Where another session started you, call
-`detach_session` with `self`.
+When a message or an automated event started the turn, the app refuses `user_asked`. Then keep working and
+start the successor on the next message from the user.
 
 ## AFK
 
@@ -86,19 +79,17 @@ show the table, then the parked items one at a time.
 ## Focus
 
 The `[harness focus: ...]` block names the open work. Answer the message first, then continue the work,
-unless the user changes or stops the work. Keep the plan or task list current, because the block and
-the handover are built from the list.
+unless the user changes or stops the work. Keep the plan or task list current, because the block is
+built from the list.
 
 ## Phrases
 
-The user types these phrases. Do not type a phrase on the user's behalf. The gate refuses an AFK, rotate,
+The user types these phrases. Do not type a phrase on the user's behalf. The gate refuses an AFK,
 intent or bypass phrase in the text you send to another session, message, timer or agent.
 
 | Phrase | Effect |
 |---|---|
-| `harness role: <name>` | opts the session into rotation, contract and drift checks |
-| `harness takeover: <lineage>` | claims a handover in a fresh session |
-| `rotate`, `harness rotate: now`, `defer`, `off`, `upper`, `normal` | forces, delays, relaxes or widens rotation |
+| `harness role: <name>` | opts the session into the contract and drift checks |
 | `harness afk: on`, `until HH:MM`, `<N>h`, `off` | starts or ends AFK |
-| `harness bypass: off`, `on` | turns the intent check and the decision log off or on, for this work and its successors |
+| `harness bypass: off`, `on` | turns the intent check and the decision log off or on, for this work |
 | `harness intent: off` | stops the contract checks for this work |
