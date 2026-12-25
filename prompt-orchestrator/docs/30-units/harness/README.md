@@ -67,7 +67,7 @@ dropping or truncating a database, and force push or deletion of a default branc
 | Feature | What the hooks do | Config |
 |---|---|---|
 | Decision table | row for outward or hard-to-undo actions and for `decide`; pushed into the chat at Stop | none |
-| Rotation | warn at 55 and 60 percent, block at 65, upper mode 65, 70, 75, ceiling 75 in code; reads, commit, push and messages still run at the block | `[rotation]` |
+| Rotation | warn at 55 and 60 percent, rotate at 65, upper mode 65, 70, 75, ceiling 75 in code; no call is denied | `[rotation]` |
 | Intent | outside bypass mode, role sessions record a reading before file changes; in bypass mode drift is noted | `[intent]` |
 | Focus | remind the model of the open work; push once at Stop after a status answer | `[focus]`, user config only |
 | AFK | park stopped calls and drift, replay after AFK | `[afk]` |
@@ -88,10 +88,16 @@ Limits:
 
 ## Successor start
 
-The start tool is called with `user_asked`. The desktop app refuses that value on a turn that a message
-or an automated event started, so the gate also accepts `own_initiative` and `offer`, which show a card.
-The session is retired when a successor claims the lineage, or at once for `user_asked`. Pending cards
-retire nothing, and the block stays on until the user clicks or relaxes rotation.
+The model calls the start tool with `user_asked` and its own brief. The gate takes a snapshot, adds the
+takeover line and the next name, and approves the call. The gate treats a start as a successor start when the
+prompt holds the takeover line of the session, when the title is the next number of the session title,
+or when a due rotation starts a title that names an orchestrator, lead or successor.
+
+The desktop app refuses `user_asked` on a turn that a message or an automated event started. On such a
+turn the session runs the successor task of the project, saved earlier on a user turn. The successor that
+came from a task run and that no user has opened cannot create or run tasks.
+
+No call is denied at the rotation point, and the old chat keeps its rights after the handover.
 
 Lineages made by `rotate snapshot` alone carry no role, so the contract and drift checks do not apply
 to the session or to the successors of the session.

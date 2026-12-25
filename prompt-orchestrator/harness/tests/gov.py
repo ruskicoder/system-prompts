@@ -78,6 +78,14 @@ class Gov(TempHome):
     def decision(self, found):
         return (found or {}).get("permissionDecision")
 
+    def note(self, found):
+        return (found or {}).get("additionalContext", "")
+
+    def assertPushes(self, found, message=None):
+        """The call runs, and the reminder to rotate comes with the result."""
+        self.assertPasses(found, message)
+        self.assertIn("rotate snapshot", self.note(found), message)
+
     def assertPasses(self, found, message=None):
         """Not refused and not asked: silent, or approved as housekeeping."""
         self.assertIn(self.decision(found), (None, "allow"), message)
@@ -124,8 +132,9 @@ class Gov(TempHome):
         path = next(folder.glob("*-handover.md"))
         path = sorted(folder.glob("*-handover.md"))[-1]
         text = path.read_text()
-        start = text.index("## In flight")
-        path.write_text(text[:start] + "## In flight\nparser fix\n\n## Waiting on the user\nnone\n\n"
+        start = text.index("## Current plan")
+        path.write_text(text[:start] + "## Current plan\nfix the parser, then add a check\n\n## What worked\n"
+                        "the unit run\n\n## What failed\nnone\n\n## In flight\nparser fix\n\n## Waiting on the user\nnone\n\n"
                         f"## Claims\n{claims}\n\n## Verify first\n{verify}\n")
         return path
 

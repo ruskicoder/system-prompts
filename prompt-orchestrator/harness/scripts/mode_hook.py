@@ -5,8 +5,7 @@
 `mode_hook.py prompt` prints a tag only when the mode changed, when the user gave a Fable
 command (with the quota line the lead must show), or when the user switched the session profile.
 For Claude Code the same hook reads the `harness ...:` phrases (role, takeover, rotate, AFK, bypass,
-intent off) and the wake message of a cleared session, marks the waker run, confirms the intent contract
-from the user's reply, replays parked items after AFK and
+intent off), confirms the intent contract from the user's reply, replays parked items after AFK and
 re-injects the charter after a compaction. Plain stdout from these hooks reaches the model as context.
 """
 from __future__ import annotations
@@ -22,13 +21,19 @@ import harness_lib as h
 import intent
 import ledger
 import rotation
-import wake
+import successor
 
 STALE_PLAN_DAYS = 30
 ROLE_RE = re.compile(r"harness role:[ \t]*([^\n]{1,80})", re.I)
 ROTATE_RE = re.compile(r"harness rotate:[ \t]*(now|defer|off|upper|normal)\b", re.I)
 UPPER_RE = re.compile(r"\b(?:work|working|run|running|go|going|keep going|continue)\b[^.\n]{0,40}?\bupper limit\b", re.I)
 AFK_RE = re.compile(r"harness afk:[ \t]*([^\n]*)", re.I)
+# A plain order in a short message: "rotate", "auto rotate session", "please rotate the orchestrator".
+PLAIN_ROTATE_RE = re.compile(r"\A\W*(?:(?:ok(?:ay)?|yes|please|now)\W+)*(?:auto[- ]?)?rotate(?=\s*(?:[.!,]|\Z)|"
+                             r"\s+(?:now|session|the session|the orchestrator|yourself)\b)|"
+                             r"\brotate\s+(?:the\s+|this\s+)?(?:session|orchestrator|yourself)\b|"
+                             r"\A.{0,30}\brotate[.!]*\Z", re.I)
+PLAIN_ROTATE_MAX = 160
 INTENT_OFF_RE = re.compile(r"harness intent:[ \t]*off\b", re.I)
 BYPASS_RE = re.compile(r"harness bypass:[ \t]*(off|on)\b", re.I)
 PHRASE_RE = re.compile(r"harness (?:role|takeover|rotate|afk|intent|bypass|profile):[^\n]*", re.I)
@@ -36,7 +41,7 @@ PHRASE_RE = re.compile(r"harness (?:role|takeover|rotate|afk|intent|bypass|profi
 UNTRUSTED_RE = re.compile(r"```.*?```|^[ \t]*>.*?$|<(cross-session-message|task-notification|system-reminder|"
                           r"teammate-message)\b[^>]*>.*?</\1>", re.S | re.M)
 TAKEOVER_RE = re.compile(r"(?m)^[ \t]*harness takeover:[ \t]*([a-z0-9][a-z0-9-]*)[ \t]*$")
-TAKEOVER_PROMPT_MAX = 2000
+TAKEOVER_PROMPT_MAX = 4000
 
 
 def plan_hint(profile: dict, source: str, quota: dict) -> str:
@@ -103,18 +108,25 @@ def set_upper(ctx: ledger.Ctx, on: bool, cfg: dict) -> str:
     return rotation.upper_line(cfg) if on else "[harness rotation: upper mode off.]"
 
 
+def rotate_now(ctx: ledger.Ctx) -> None:
+    """The user's order. A second order after a start rotates again."""
+    ctx.rot.update(now=True, off=False)
+    for key in ("yielded", "handed_over", "start_id", "noted", "pushed"):
+        ctx.rot.pop(key, None)
+    if ctx.ldir:
+        ctx.lineage["holder"] = ctx.sid
+
+
 def rotation_phrases(ctx: ledger.Ctx, words: str, cfg: dict) -> list[str]:
     out = []
     for command in (m.lower() for m in ROTATE_RE.findall(words)):
         if command in ("upper", "normal"):
             out.append(set_upper(ctx, command == "upper", cfg))
         elif command == "now":
-            ctx.rot.update(now=True)
-            ctx.rot.pop("yielded", None)
+            rotate_now(ctx)
         elif command == "off":
             ctx.rot.update(off=True, now=False)
-            ctx.rot.pop("yielded", None)
-            out.append(f"[harness rotation: off for this session. The {rotation.CEILING_PCT} percent limit stays.]")
+            out.append(f"[harness rotation: off for this session until {rotation.CEILING_PCT} percent.]")
         else:
             used = ctx.rot.get("defers", 0)
             if used < cfg["max_defers"]:
@@ -124,6 +136,10 @@ def rotation_phrases(ctx: ledger.Ctx, words: str, cfg: dict) -> list[str]:
                            f"{rotation.CEILING_PCT} percent.]")
             else:
                 out.append("[harness rotation: no defers left.]")
+    plain = PLAIN_ROTATE_RE.search(words) if len(words) <= PLAIN_ROTATE_MAX else None
+    if plain and not ROTATE_RE.search(words) \
+            and not h.NEGATION_RE.search(words[max(0, plain.start() - 40):plain.end()].lower()):
+        rotate_now(ctx)
     natural = UPPER_RE.search(words)
     if natural and not ROTATE_RE.search(words) and not ctx.scope.get("upper") \
             and not h.NEGATION_RE.search(words[max(0, natural.start() - 40):natural.start()].lower()):
@@ -171,10 +187,9 @@ def replay(ctx: ledger.Ctx) -> str:
 
 
 def takeover_id(prompt: str) -> str:
-    if len(prompt) > TAKEOVER_PROMPT_MAX:
-        return ""
     match = TAKEOVER_RE.search(UNTRUSTED_RE.sub(" ", prompt))
-    return match.group(1) if match else ""
+    # A successor brief can be long, so the line counts when the line stands near the start.
+    return match.group(1) if match and match.start() <= TAKEOVER_PROMPT_MAX else ""
 
 
 def user_reply(ctx: ledger.Ctx, words: str, cwd) -> list[str]:
@@ -208,19 +223,12 @@ def governance_prompt(ctx: ledger.Ctx, data: dict, prompt: str) -> list[str]:
     cwd, transcript = data.get("cwd"), data.get("transcript_path")
     cfg = h.table("rotation", cwd)
     ctx.session.update(cwd=cwd, transcript=transcript)
-    ctx.rot.pop("clearing", None)  # a new prompt in this session means the queued clear was dropped
-    ctx.session.pop("waker_run", None)
-    if not ctx.ldir and wake.waker_prompt(rotation.ctl()) in UNTRUSTED_RE.sub(" ", prompt):
-        ctx.session.update(waker_run=True, grace=False)
-        return []
-    entry = wake.from_message(prompt)
-    lineage = entry["lineage"] if entry else takeover_id(prompt)
+    if data.get("permission_mode"):
+        ctx.session["permission_mode"] = data["permission_mode"]
+    lineage = takeover_id(prompt) or successor.claim(UNTRUSTED_RE.sub(" ", prompt), cwd)
     if lineage:
         ctx.session["grace"] = False
-        out = rotation.takeover(ctx, lineage, data, cfg)
-        if entry and ctx.ldir and ctx.lineage.get("holder") == ctx.sid:
-            wake.used(entry)
-        return [out]
+        return [rotation.takeover(ctx, lineage, data, cfg)]
     words = h.own_words(prompt).strip()
     role = ROLE_RE.search(words)
     out = []
@@ -246,7 +254,7 @@ def governance_prompt(ctx: ledger.Ctx, data: dict, prompt: str) -> list[str]:
         ctx.scope["bypass"] = choice.group(1).lower()
         out.append(f"[harness: gates '{ctx.scope['bypass']}' for this session and its successors. The stop list stays.]")
     if rotation.enabled(ctx, cwd):
-        out += rotation_phrases(ctx, words, cfg)
+        out += rotation_phrases(ctx, UNTRUSTED_RE.sub(" ", words).strip(), cfg)
     out.append(afk_phrase(ctx, words, cwd))
     if INTENT_OFF_RE.search(words):
         ctx.scope["intent_off"] = True
@@ -256,10 +264,20 @@ def governance_prompt(ctx: ledger.Ctx, data: dict, prompt: str) -> list[str]:
     out.append(replay(ctx))
     if rotation.enabled(ctx, cwd):
         st = rotation.state(ctx, data, cfg)
-        if rotation.handed_over(ctx) or st["blocked"]:
+        if rotation.handed_over(ctx):
+            if not ctx.rot.get("noted"):
+                ctx.rot["noted"] = True
+                out.append("[harness rotation: a successor holds this work. This chat stays open and unrestricted.]")
+        elif st["blocked"]:
+            ctx.rot["pushed"] = st["pct"] or 0
             out.append(f"[{rotation.blocked_reason(ctx, st)}]")
         else:
             out.append(rotation.warn_line(ctx, st))
+            if words and not prompt.lstrip().startswith("<") and not ctx.session.get("successor_asked"):
+                line = successor.prepare_line(cwd, ctx.session.get("permission_mode", ""))
+                if line:
+                    ctx.session["successor_asked"] = True
+                    out.append(line)
     return [line for line in out if line]
 
 
@@ -271,6 +289,7 @@ def governance_start(ctx: ledger.Ctx, data: dict) -> list[str]:
     if source == "compact" and ctx.ldir:
         ctx.rot.pop("warned", None)
         ctx.rot.pop("yielded", None)
+        ctx.rot.pop("pushed", None)
         return [rotation.injection(ctx)]
     return []
 

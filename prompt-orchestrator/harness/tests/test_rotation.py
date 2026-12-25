@@ -10,8 +10,9 @@ from test_harness import h
 
 import ledger
 import rotation
-import wake
 
+START = {"initiation": "user_asked", "context": "fresh", "prompt": "harness takeover: orch",
+         "background": "Context rotation under the harness rule. Verify the handover before other work."}
 START_TOOL = "mcp__ccd_session__start_session"
 
 
@@ -66,7 +67,7 @@ class SensorTests(Gov):
         self.hook("statusline.py", {"session_id": "s1", "context_window": {"context_window_size": WINDOW,
                                                                            "used_percentage": 1}})
         self.percent(90)
-        self.assertEqual("deny", self.decision(self.bash(WORK, window=None)))
+        self.assertPushes(self.bash(WORK, window=None))
 
 
 class ThresholdTests(Gov):
@@ -89,12 +90,12 @@ class ThresholdTests(Gov):
         self.percent(62)
         self.assertIsNone(self.bash("ls"))
         self.percent(66)
-        self.assertIsNone(self.decision(self.bash(WORK)))
+        self.assertNotIn("rotate snapshot", self.note(self.bash(WORK)))
         self.percent(76)
-        self.assertEqual("deny", self.decision(self.bash(WORK)))
+        self.assertPushes(self.bash(WORK))
         self.assertIn("upper mode off", self.prompt("harness rotate: normal"))
-        self.percent(66)
-        self.assertEqual("deny", self.decision(self.bash(WORK)))
+        self.percent(82)
+        self.assertPushes(self.bash(WORK))
 
     def test_upper_mode_ignores_quotes_and_negation(self):
         for text in ('the doc says "work up to the upper limit"', "do not work up to the upper limit"):
@@ -106,42 +107,83 @@ class ThresholdTests(Gov):
         self.percent(74)
         self.assertIsNone(self.bash("ls"))
         self.percent(75)
-        self.assertEqual("deny", self.decision(self.bash(WORK)))
+        self.assertPushes(self.bash(WORK))
+
+    def test_the_reminder_repeats_after_five_more_points(self):
+        self.percent(66)
+        self.assertPushes(self.bash(WORK))
+        self.assertIsNone(self.bash(WORK))
+        self.percent(71)
+        self.assertPushes(self.bash(WORK))
+
+    def test_a_plain_rotate_order_rotates(self):
+        self.percent(10)
+        for text in ("rotate", "Rotate, do not think.", "Please rotate the session. next orchestrator.",
+                     "Auto rotate session.", "i said rotate", "you rotate yourself"):
+            with self.subTest(text=text):
+                self.assertIn("Rotate now", self.prompt(text))
+                self.prompt("harness rotate: off")
+        for text in ("do not rotate", "rotate the password today", "why does the log rotate so often in this setup"):
+            with self.subTest(text=text):
+                self.assertNotIn("Rotate now", self.prompt(text))
 
     def test_lineage_setting_leaves_ordinary_sessions_to_the_ceiling(self):
         h.write_user_config({"rotation": {"block_sessions": "lineage", "block_pct": 80}})
         self.percent(70)
         self.assertIsNone(self.decision(self.bash(WORK)))
         self.percent(76)
-        self.assertEqual("deny", self.decision(self.bash(WORK)))
+        self.assertPushes(self.bash(WORK))
 
 
 class HardBlockTests(Gov):
-    def test_05_the_whole_rotation_runs_at_the_block(self):
-        """A session with no role: snapshot, write, check, then the wake calls. No step is denied."""
+    def test_05_the_whole_rotation_runs_with_no_step_refused(self):
+        """A session with no role starts a successor with its own brief. The harness completes the start."""
         self.percent(66)
-        denied = self.bash(WORK)
-        self.assertEqual("deny", self.decision(denied))
-        self.assertIn("rotate snapshot", denied["permissionDecisionReason"])
-        self.assertEqual("deny", self.decision(self.write(self.repo / "src" / "a.py")))
-        self.assertEqual("deny", self.decision(self.bash(self.command("snapshot") + " && rm -rf .")))
-        self.assertIsNone(self.gate("Read", {"file_path": str(self.repo / "src" / "a.py")}))
-        self.assertIsNone(self.gate("ToolSearch", {"query": "select:start_session"}))
-        self.assertPasses(self.bash(self.command("snapshot")))
-        done = self.ctl("rotate", "snapshot")
-        self.assertEqual(0, done.returncode, done.stderr)
-        folder = self.ctx().ldir
-        lineage = folder.name
-        for name in ("charter.md", "001-handover.md"):
-            self.assertPasses(self.write(folder / name), name)
-        self.assertEqual("deny", self.decision(self.write(folder / "state.json")))
-        self.fill(folder)
-        self.assertPasses(self.bash(self.command("check")))
-        result = self.ctl("rotate", "check")
-        self.assertEqual(0, result.returncode, result.stdout)
-        self.assertIn(lineage, result.stdout)
-        self.assertEqual("allow", self.decision(self.gate(wake.SELF_TOOL, {"session_id": "self"})))
-        self.assertEqual("deny", self.decision(self.bash(WORK)))
+        first = self.bash(WORK)
+        self.assertPushes(first)
+        self.assertPasses(self.write(self.repo / "src" / "a.py"))
+        found = self.gate(START_TOOL, {**START, "title": "Orchestrator 2", "prompt": "Carry on with the parser."})
+        self.assertEqual("allow", self.decision(found))
+        lineage = self.ctx().lineage["id"]
+        given = found["updatedInput"]
+        self.assertEqual(f"harness takeover: {lineage}\n\nCarry on with the parser.", given["prompt"])
+        self.assertIn("detach_session", self.note(found))
+        self.assertTrue((self.ctx().ldir / "001-handover.md").is_file())
+        self.assertPasses(self.bash(WORK))  # the old chat stays usable
+        self.assertPasses(self.write(self.repo / "src" / "a.py"))
+        out = self.successor(lineage=lineage)
+        self.assertIn("previous transcript", out)
+        self.assertIn(str(self.transcript), out)
+        self.assertIn("please fix the parser", out)
+
+    def test_a_start_that_is_no_successor_stays_as_written(self):
+        self.handover()
+        self.percent(66)
+        for change in ({"title": "Builder for the VPN page", "prompt": "build the page"},
+                       {"prompt": "harness takeover: other"}, {"target": "cloud"}, {"context": "fork"}):
+            with self.subTest(change=change):
+                found = self.gate(START_TOOL, {**START, **change})
+                self.assertPasses(found)
+                self.assertNotIn("updatedInput", found or {})
+
+    def test_a_long_brief_still_hands_over(self):
+        self.handover()
+        transcript = self.home / "s2.jsonl"
+        self.percent(10, transcript)
+        brief = "Background (from the session that started this one): " + "b" * 900 + "\n\nTask:\n"
+        out = self.prompt(brief + "harness takeover: orch\n\n" + "x" * 5000, "s2", transcript=transcript)
+        self.assertIn("Takeover of handover 001" if False else "You take over from handover 001", out)
+
+    def test_a_second_order_rotates_again(self):
+        self.handover()
+        self.percent(66)
+        self.gate(START_TOOL, START)
+        self.successor()
+        self.assertEqual({}, self.stop())
+        self.assertIn("Rotate now", self.prompt("rotate"))
+        found = self.gate(START_TOOL, START)
+        self.assertEqual("allow", self.decision(found))
+        self.assertIn("You take over from handover 002", self.successor("s3"))
 
     def test_06_a_subagent_above_the_block_gets_no_output(self):
         self.percent(95)
@@ -175,6 +217,17 @@ class HardBlockTests(Gov):
     def test_stop_is_silent_below_the_block(self):
         self.percent(50)
         self.assertEqual({}, self.stop())
+
+    def test_failed_start_keeps_the_session_rotating(self):
+        self.handover()
+        self.percent(66)
+        self.assertEqual("allow", self.decision(self.gate(START_TOOL, START, tool_use_id="tu9")))
+        self.assertEqual({}, self.stop())
+        with self.transcript.open("a") as out:
+            out.write(json.dumps({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "tu9", "is_error": True}]}}) + "\n")
+        self.assertEqual("block", self.stop()["decision"])
+
 
 class HandoverTests(Gov):
     def test_07_check_rejects_each_defect(self):
@@ -247,51 +300,21 @@ class HandoverTests(Gov):
         self.assertTrue(scope["upper"])
         self.assertTrue(ledger.afk_active(scope))
 
-    def test_09_verify_gate_read_proof_and_cap(self):
-        folder = self.role()
-        (self.repo / "notes.md").write_text("notes\n")
-        path = self.fill(folder, read_first="- notes.md")
+    def test_09_the_successor_edits_at_once(self):
+        self.handover()
+        self.contract("src")
         self.successor()
         transcript = self.home / "s2.jsonl"
+        self.assertIsNone(self.gate("Write", {"file_path": str(self.repo / "src" / "a.py")}, "s2",
+                                    transcript=transcript))
+        self.assertIsNone(self.gate("Agent", {"subagent_type": "reviewer"}, "s2", transcript=transcript))
 
-        def call(tool, tool_input):
-            return self.decision(self.gate(tool, tool_input, "s2", transcript=transcript))
-
-        self.assertEqual("deny", call("Write", {"file_path": str(self.repo / "src" / "a.py")}))
-        self.assertEqual("deny", call("Agent", {"subagent_type": "reviewer"}))
-        self.assertIsNone(call("CronCreate", {}))  # timers and session starts run while verifying
-        self.assertIsNone(call(START_TOOL, {"prompt": "other work"}))
-        self.assertIsNone(call("Bash", {"command": "git commit -am x"}))  # commits run while verifying
-        self.assertIsNone(call("Bash", {"command": "ssh host docker ps"}))
-        self.assertIsNone(call("Bash", {"command": "git status && python3 -m unittest"}))
-        first = self.ctl("rotate", "verify", sid="s2")
-        self.assertEqual(1, first.returncode)
-        self.assertIn("not read yet", first.stdout)
-        for file in (path, self.repo / "notes.md"):
-            self.assertIn(call("Read", {"file_path": str(file)}), (None, "allow"))
-        receipt = folder / "001-receipt.md"
-        self.assertIn(call("Write", {"file_path": str(receipt)}), (None, "allow"))
-        receipt.write_text("1. clean tree\n")
-        done = self.ctl("rotate", "verify", sid="s2")
-        self.assertEqual(0, done.returncode, done.stdout)
-        self.assertIn("drift", done.stdout)
-        after = self.gate("Write", {"file_path": str(self.repo / "src" / "new.py")}, "s2", transcript=transcript)
-        self.assertIn("harness intent", after["permissionDecisionReason"])  # the verify gate is open
-
-    def test_09b_three_failed_verifies_open_the_gate(self):
-        self.handover()
-        self.successor()
-        codes = [self.ctl("rotate", "verify", sid="s2") for _ in range(3)]
-        self.assertEqual([1, 1, 0], [c.returncode for c in codes])
-        self.assertIn("The gate opens", codes[-1].stdout)
-
-    def test_10_a_handed_over_session_is_denied_below_the_block(self):
+    def test_10_a_handed_over_session_keeps_working(self):
         self.handover()
         self.successor()
         self.percent(20)
-        found = self.bash(WORK)
-        self.assertEqual("deny", self.decision(found))
-        self.assertIn("handed over", found["permissionDecisionReason"])
+        self.assertPasses(self.bash(WORK))
+        self.assertEqual({}, self.stop())
 
     def test_11_compaction_reinjects_the_charter(self):
         folder = self.handover()

@@ -18,7 +18,7 @@ install and uninstall, usage-tool parsing, and installer flags.
 
 The governance tests live in `test_rotation.py`, `test_risk.py`, `test_intent.py`, `test_review.py`, `test_housekeeping.py`, `test_focus.py`, `test_desktop_rotation.py` and `test_policy.py`, with the shared
 fixture in `gov.py`. The tests cover the sensor and thresholds, the 75 percent clamp, the rotation path at
-the block, handover rejection, takeover and verify, the blast radius table, grants, the decision table,
+the rotation point, the handover check, takeover, the blast radius table, grants, the decision table,
 the intent contract, AFK and replay, the clarifier limits, fail-open cases, grace, kill switches, the
 install round trip and the bounded transcript read.
 

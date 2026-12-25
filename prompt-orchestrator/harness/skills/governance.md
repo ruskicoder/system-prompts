@@ -1,6 +1,6 @@
 ---
 name: governance
-description: Rules behind the harness governance hooks (the stop list, decision table, intent contract, context rotation, wake and takeover, AFK). Use when a hook message starts with 'harness', when rotating, waking or taking over a session, or when the user types a harness phrase.
+description: Rules behind the harness governance hooks (the stop list, decision table, intent contract, context rotation, takeover, AFK). Use when a hook message starts with 'harness', when rotating or taking over a session, or when the user types a harness phrase.
 ---
 
 # Skill: Governance gates (Claude Code)
@@ -46,34 +46,37 @@ put a choice to the user without one. While AFK is on, park the question.
 
 ## Rotation
 
-The gate warns at 55 and 60 percent of the window. At 65 percent the gate allows the handover steps, the
-rotation calls, reads, messages, and commit and push of existing work. Run the printed steps without
-asking. The session clears itself and a scheduled waker wakes the cleared session, so the user clicks
-nothing. Compaction plays no part.
+The gate warns at 55 and 60 percent of the window. At 65 percent the hooks push the session to rotate.
+The word "rotate" from the user starts a rotation at a small context size too. The hooks deny no tool and refuse no
+start, and the old chat stays usable. Run the steps without asking.
 
 1. Run `harnessctl.py rotate snapshot`.
-2. Fill `charter.md` and the handover file.
-3. Run `harnessctl.py rotate check`.
-4. Read this session's `local_` id with `get_session` and run `harnessctl.py rotate wake --app-session <id>`.
-5. Run the waker task the hook prints. Where the task is missing, create the task first.
-6. Call `clear_session` with `self` and end the turn.
+2. Fill `charter.md` and the handover file with the plan, what worked, what failed, the user's orders
+   and the work method.
+3. Start the successor with `start_session`, `initiation` `user_asked`, a fresh context and the next
+   name. Write your own brief. The harness adds the takeover line, the next name and the handover.
+4. Move the successor to the top level with `detach_session`, so a stop of the old chat leaves the
+   successor running.
 
-The clear stops background commands, subagents and loops. `rotate wake` refuses while a command or
-subagent runs, so wait for the notice or stop the work with `TaskStop`. The waker run does nothing but
-send the wake message, and the harness does not rotate or gate that run.
+Do not clear the session that rotates, because the user reads the chat. The gate refuses
+`clear_session` on the session itself.
 
-Where the clear or scheduled-task tools are missing (CLI) or refuse the call, end the reply with
-`harness takeover: <lineage>` on its own line, so the user can paste the line into a new session.
+When a message or an automated event started the turn, the app refuses `user_asked`. Then run the
+successor task with the `taskId` the hook prints. The run is a new session that claims the handover with
+no click. Where the hook prints no task, put the takeover line in the reply.
 
-In upper mode (`harness rotate: upper`) the warnings move to 65 and 70 percent and the block to 75. The
-block stays at or below 75 percent. End a checked claim with `Verified by <evidence>.` and an unchecked
-claim with `Carried from <source>.`
+On one of the user's own turns, the hook can ask you to create the successor task of the project. Create the
+task once with exactly the input shown, because a task saved on such a turn keeps the permission mode.
+
+In upper mode (`harness rotate: upper`) the warnings move to 65 and 70 percent and the rotation point to 75.
+The rotation point stays at or below 75 percent. End a checked claim with `Verified by <evidence>.` and an
+unchecked claim with `Carried from <source>.` `harnessctl.py rotate check` lists the gaps of a handover.
 
 ## Takeover
 
-The woken session or a pasted takeover line claims the lineage. Read the handover and the Read first
-paths, run the Verify first steps, write the receipt, then run `harnessctl.py rotate verify`. File edits and subagents wait for the pass, and reads, host access, commits
-and pushes run.
+Read the handover and the Read first paths, check the carried claims, then continue the plan. The handover
+names the transcript of the previous session for the full history. Where another session started you, call
+`detach_session` with `self`.
 
 ## AFK
 
@@ -94,8 +97,8 @@ intent or bypass phrase in the text you send to another session, message, timer 
 | Phrase | Effect |
 |---|---|
 | `harness role: <name>` | opts the session into rotation, contract and drift checks |
-| `harness takeover: <lineage>` | claims a handover in a fresh session, where no waker can |
-| `harness rotate: now`, `defer`, `off`, `upper`, `normal` | forces, delays, relaxes or widens rotation |
+| `harness takeover: <lineage>` | claims a handover in a fresh session |
+| `rotate`, `harness rotate: now`, `defer`, `off`, `upper`, `normal` | forces, delays, relaxes or widens rotation |
 | `harness afk: on`, `until HH:MM`, `<N>h`, `off` | starts or ends AFK |
 | `harness bypass: off`, `on` | turns the intent check and the decision log off or on, for this work and its successors |
 | `harness intent: off` | stops the contract checks for this work |

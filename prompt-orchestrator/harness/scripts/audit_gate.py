@@ -109,8 +109,6 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict:
     if data.get("hook_event_name") == "SubagentStop" or data.get("agent_id"):
         clarifier(ctx, data)
         return {}
-    if ctx.session.get("waker_run"):
-        return {}
     ctx.session["transcript"] = data.get("transcript_path")
     ctx.session["background"] = [str(t.get("description") or t.get("prompt") or t.get("type") or t)
                                  if isinstance(t, dict) else str(t)
@@ -118,8 +116,6 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict:
     cwd = data.get("cwd")
     cfg = h.table("rotation", cwd)
     push = rotation.stop_block(ctx, data, cfg) if rotation.enabled(ctx, cwd) else ""
-    if ctx.rot.get("clearing"):  # the turn has to end so the clear can run, and the successor reports the rows
-        return {}
     reason, message, question = "", "", ""
     away = ledger.afk_active(ctx.scope)
     with contextlib.suppress(Exception):  # the dialog check never costs the other reasons

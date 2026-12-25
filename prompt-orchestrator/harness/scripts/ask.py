@@ -36,9 +36,15 @@ REAL_CHOICE_RE = re.compile(
 GRAVE_RE = re.compile(r"\b(?:delet\w*|drop\w*|destroy\w*|wipe\w*|format\w*|force.?push\w*|rm -rf|reset --hard)\b", re.I)
 GO_LABELS = {"yes", "no", "continue", "proceed", "stop", "wait", "go ahead", "go on", "not now", "later", "ok"}
 STOP_WORDS_RE = re.compile(r"\A\W*(?:please )?(?:stop|halt|cancel|abort|pause|enough)\b", re.I)
+INTERRUPT = "[Request interrupted by user"
 CONTINUE = ("harness ask: do not ask for leave to go on. The request already covers the next step, so do the step "
             "now and report it. Work stops only when the user says stop. A step outside the request is not done "
             "and not asked about, so name the step in the report as a follow-up.")
+
+
+def stopped(message: str) -> bool:
+    """Whether the user's last message stops the work, by a stop word or by an interrupt."""
+    return bool(STOP_WORDS_RE.search(h.own_words(message))) or message.lstrip().startswith(INTERRUPT)
 
 
 def permission(text: str) -> bool:
@@ -124,7 +130,7 @@ def stop_reason(data: dict, cwd) -> str:
     if data.get("stop_hook_active") or not h.table("ask", cwd)["enabled"]:
         return ""
     texts, calls, message = turn(data.get("transcript_path"))
-    if STOP_WORDS_RE.search(h.own_words(message)):
+    if stopped(message):
         return ""
     reply = str(data.get("last_assistant_message") or "")
     if reply and reply not in texts:

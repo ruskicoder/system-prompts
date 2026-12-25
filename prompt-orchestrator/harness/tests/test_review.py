@@ -44,8 +44,7 @@ class ReviewTests(Gov):
         self.role()
         self.contract("src")
         self.assertEqual(0, self.ctl("intent", "propose", "--restate", "anything").returncode)
-        found = self.write(self.repo / "docs" / "d.md")
-        self.assertEqual("deny", self.decision(found))
+        self.assertIn("harness intent", self.note(self.write(self.repo / "docs" / "d.md")))
 
     def test_r03_hook_commands_still_exit_0_after_uninstall(self):
         claude = self.home / ".claude"
@@ -149,7 +148,7 @@ class ReviewTests(Gov):
                                       h.table("intent", self.repo)["affirmatives"]))
         self.assertEqual(12, h.table("afk", self.repo)["max_hours"])
         self.percent(70)
-        self.assertEqual("deny", self.decision(self.bash(WORK)))
+        self.assertPushes(self.bash(WORK))
         (self.repo / ".harness.toml").write_text("[rotation]\nblock_pct = 40\nwarn_pcts = [30]\n")
         self.assertEqual((40, [30]), (h.table("rotation", self.repo)["block_pct"],
                                       h.table("rotation", self.repo)["warn_pcts"]))
@@ -162,17 +161,17 @@ class ReviewTests(Gov):
             with self.subTest(model=model, tokens=tokens):
                 self.write_transcript(tokens, model=model)
                 found = self.bash(WORK, window=None, sid=f"{model}-{tokens}")
-                self.assertEqual("deny" if blocked else None, self.decision(found))
+                self.assertEqual(blocked, "rotate snapshot" in self.note(found))
 
     def test_r08_a_rejected_contract_holds_writes(self):
         self.role()
         self.contract("src", confirm=False)
         self.assertIn("not confirmed", self.prompt("no, stop"))
         src = self.repo / "src" / "a.py"
-        self.assertEqual("deny", self.decision(self.write(src)))
-        self.assertEqual("deny", self.decision(self.bash("python3 build.py")))
+        self.assertIn("harness intent", self.note(self.write(src)))
+        self.assertIn("harness intent", self.note(self.bash("python3 build.py")))
         self.contract("src", confirm=False)  # the same proposal again does not undo the no
-        self.assertEqual("deny", self.decision(self.write(src)))
+        self.assertIn("harness intent", self.note(self.write(src)))
         self.prompt("yes")
         self.assertIsNone(self.write(src))
 
@@ -193,21 +192,6 @@ class ReviewTests(Gov):
             self.assertEqual("deny", self.decision(self.write(src)), quote)
         verdict("fix the parser in src")
         self.assertIsNone(self.write(src))
-
-    def test_r11_the_verify_stage_runs_checks(self):
-        self.handover()
-        self.successor()
-        transcript = self.home / "s2.jsonl"
-
-        def call(command):
-            return self.decision(self.gate("Bash", {"command": command}, "s2", transcript=transcript))
-
-        for command in ("make verify", "bash run_tests.sh", "python3 tools/check.py", "./scripts/smoke",
-                        "git push origin feat", "make deploy", "ssh host docker ps", "fj -H git.example.org pr status",
-                        "fj pr view 5"):
-            with self.subTest(command=command):
-                self.assertIsNone(call(command))
-        self.assertEqual("deny", call("echo x > src/a.py"))
 
     def test_r12_eval_runners_switch_the_gates_off(self):
         sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "skills" / "skill-creator")]

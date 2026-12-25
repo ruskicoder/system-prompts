@@ -19,7 +19,7 @@ summary: "Install layout, runtime state, hook contracts and session flow."
 3. UserPromptSubmit: `mode_hook.py prompt` records a Fable command or a session profile, and prints a tag only on change.
 4. PreToolUse `Agent|Task`: `fable_gate.py` denies unauthorized frontier spawns and counts allowed ones.
 5. Stop and SubagentStop: `verify_gate.py` fingerprints the git tree and runs `verify` when it changed since the last pass.
-6. On PreToolUse, `gate.py` checks rotation, the verify stage of a successor, intent and blast radius, in that order. The hook answers `deny` or `ask` for the stop list and protected files (`catastrophe.py`), adds context, and answers `allow` for harness housekeeping alone (`housekeeping.py`).
+6. On PreToolUse, `gate.py` checks rotation, intent and blast radius, in that order. Rotation and intent add reminders and deny nothing. The hook answers `deny` or `ask` for the stop list and protected files (`catastrophe.py`), adds context, and answers `allow` for harness housekeeping alone (`housekeeping.py`).
 7. On Stop and SubagentStop, `audit_gate.py` pushes an unfinished rotation (at most 2 continuations per turn), blocks once for unreported decisions and records the intent-clarifier verdict.
 8. On UserPromptSubmit and SessionStart, `mode_hook.py` reads the `harness` phrases, confirms the contract, replays parked items, injects the takeover, re-injects the charter after a compaction and adds the focus reminder.
 
