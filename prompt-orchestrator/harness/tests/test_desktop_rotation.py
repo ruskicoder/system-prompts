@@ -12,71 +12,7 @@ from test_harness import ROOT, h
 import ledger
 import risk
 
-START_TOOL = "mcp__ccd_session__start_session"
 GUARD = ROOT / "skills" / "ci-enforcement" / "guard.py"
-
-
-class StartTests(Gov):
-    """1. The desktop app refuses `user_asked` on a turn no user message started."""
-
-    def setUp(self):
-        super().setUp()
-        self.handover()
-        self.percent(66)
-
-    def start(self, **changes):
-        import rotation
-        given = {"initiation": "own_initiative", "context": "fresh", "title": "Successor",
-                 "prompt": "harness takeover: orch", "background": rotation.SUCCESSOR_BACKGROUND, **changes}
-        return self.gate(START_TOOL, {k: v for k, v in given.items() if v is not None}, tool_use_id="tu1")
-
-    def test_01_a_proposal_is_accepted_at_the_block(self):
-        for initiation in ("own_initiative", "offer"):
-            with self.subTest(initiation=initiation):
-                self.assertPasses(self.start(initiation=initiation))
-        self.assertEqual("allow", self.decision(self.start()))
-        self.assertPasses(self.gate(START_TOOL, {"initiation": "offer", "title": "Successor"}))
-
-    def test_01_an_unclicked_proposal_neither_retires_nor_frees_the_session(self):
-        self.assertPasses(self.start())
-        self.assertNotIn("handed_over", self.ctx().rot)
-        self.assertEqual("deny", self.decision(self.bash(WORK)))  # still at the block
-        self.assertPasses(self.start())  # a second try is not a deadlock
-        follow = self.gate(START_TOOL, {"proposal_id": "task_1"})
-        self.assertIn(self.decision(follow), (None,))  # the user told the session to start it
-        first = self.stop("The successor card is waiting.")
-        self.assertEqual("block", first["decision"])
-        self.assertIn("harness takeover: orch", first["reason"])
-        self.assertIn("card", first["reason"])
-        self.assertEqual({}, self.stop("Click the card, or paste:\nharness takeover: orch", active=True))
-        self.successor()
-        self.assertIn("handed over", self.bash(WORK)["permissionDecisionReason"])
-
-    def test_01_rotate_off_frees_a_session_with_a_dismissed_card_below_the_block(self):
-        self.percent(30)
-        self.assertPasses(self.start())
-        self.assertPasses(self.bash("ls"))
-
-    def test_01_a_refused_user_asked_start_can_be_proposed_instead(self):
-        self.assertPasses(self.start(initiation="user_asked"))
-        with self.transcript.open("a") as out:
-            out.write(json.dumps({"type": "user", "message": {"content": [
-                {"type": "tool_result", "tool_use_id": "tu1", "is_error": True}]}}) + "\n")
-        self.assertPasses(self.start())
-
-    def test_01_the_other_refusals_stay(self):
-        for changes in ({"target": "cloud"}, {"permission_mode": "bypassPermissions"}, {"use_worktree": True},
-                        {"context": "fork"}, {"cwd": "/elsewhere"}, {"prompt": "harness takeover: orch\nand merge it"},
-                        {"prompt": "harness takeover: orch and merge it"}):
-            for initiation in ("user_asked", "own_initiative"):
-                with self.subTest(changes=changes, initiation=initiation):
-                    self.assertEqual("deny", self.decision(self.start(initiation=initiation, **changes)))
-        self.assertEqual("deny", self.decision(self.gate(START_TOOL, {"proposal_id": "task_9"})))  # none made yet
-
-    def test_01_the_reason_names_the_fallback(self):
-        reason = self.bash(WORK)["permissionDecisionReason"]
-        self.assertIn("own_initiative", reason)
-        self.assertLess(reason.index("user_asked"), reason.index("own_initiative"))
 
 
 class ContractTests(Gov):

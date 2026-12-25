@@ -67,7 +67,7 @@ DB_WRITE_RE = re.compile(r"(?i)\b(?:drop|delete|truncate|update|alter|insert|flu
 # Running a hook script by hand, or importing the state modules, would let the model forge a grant.
 HOOK_SCRIPT_RE = re.compile(r"(?:\A|/)(?:mode_hook|audit_gate|fable_gate|verify_gate)\.py\Z"
                             r"|(?:harness|prompt-orchestrator)[^\s'\"]*/scripts/gate\.py\Z")
-STATE_IMPORT_RE = re.compile(r"\b(?:import|from) +(?:ledger|rotation|mode_hook)\b")
+STATE_IMPORT_RE = re.compile(r"\b(?:import|from) +(?:ledger|rotation|mode_hook|wake)\b")
 FETCHED_SCRIPT_RE = re.compile(r"\b(?:eval|(?:ba|z)?sh\s+-[a-z]*c)\s+[\"']?\$\(\s*(?:curl|wget)\b")
 GIT_READ = words("status log diff show rev-parse ls-files ls-remote describe blame grep cat-file merge-base "
                  "rev-list shortlog name-rev for-each-ref show-ref check-ignore diff-tree whatchanged "

@@ -112,23 +112,17 @@ def back_up(ctx: ledger.Ctx, verdict) -> None:
 
 def rotation_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict, cfg: dict):
     """(answer or None, context line, whether the call is settled)."""
-    rot = ctx.rot
-    rotation.forget_failed_start(ctx, data.get("transcript_path"))
+    rotation.forget_failed(ctx, data.get("transcript_path"))
     st = rotation.state(ctx, data, cfg)
-    if rotation.is_successor_start(tool, tool_input, cfg, ctx, st["blocked"] or rotation.handed_over(ctx)):
-        problem = rotation.start_problem(ctx, tool_input)
-        if problem:
-            return answer("deny", f"harness rotation: {problem}"), "", True
-        rot["start_id"] = data.get("tool_use_id")
-        if rotation.starts_now(tool_input):
-            rot["handed_over"] = True
-        else:
-            rot["proposed"] = True
-            rot.pop("handed_over", None)
-        if st["blocked"] and housekeeping.successor_start(ctx, tool_input):
-            return answer("allow", "harness rotation: the successor start"), "", True
-        return None, "", True
-    if rotation.handed_over(ctx) or st["blocked"]:
+    handed = rotation.handed_over(ctx)
+    if handed or st["blocked"]:
+        step = None if handed else housekeeping.rotation_step(ctx, tool, tool_input)
+        if step:
+            problem = rotation.step_problem(ctx, step)
+            if problem:
+                return answer("deny", f"harness rotation: {problem}"), "", True
+            rotation.note_step(ctx, step, data.get("tool_use_id"))
+            return answer("allow", f"harness rotation: the {step} call"), "", True
         if rotation.allowed_when_blocked(tool, tool_input, ctx, cfg, data.get("cwd")):
             return None, "", False  # the stop list below still applies
         return answer("deny", rotation.blocked_reason(ctx, st)), "", True
