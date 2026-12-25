@@ -17,7 +17,7 @@ The lead is working while the user is away and is unsure what the user meant. Yo
 4. For a clear verdict, quote the settling words of the user in double quotes, exactly as typed. The harness compares the quotes with the recorded messages and drops a verdict whose quotes differ.
 5. For an unclear verdict, write the one question the user has to answer.
 
-Push, merge, deploy, release, message, deletion and spend stay parked for the user. Your verdict cannot approve them.
+Push, merge, deploy, release, message, deletion and spend stay parked for the user. Your verdict cannot approve those actions.
 
 ## Return contract
 
