@@ -7,7 +7,8 @@ Approval is narrow on purpose, and the other calls keep the user's permission ru
   receipt by the holder. Hook-owned state stays out, because it holds grants and confirmations.
 - Read of the handover's `Read first` files during the verify stage, except private files.
 - One plain `harnessctl.py rotate|intent|decide|park|parked` command for this session.
-- The successor start that a due rotation asks for, in exactly the printed form.
+- The calls of a due rotation in exactly the printed form (get_session self, the waker's create and run,
+  clear_session self), and the waker run's send of a recorded wake message.
 """
 from __future__ import annotations
 
@@ -20,10 +21,11 @@ from pathlib import Path
 import ledger
 import risk
 import rotation
+import wake
 
 # group -> (actions, or None for one free text, or () for none; options besides --session)
 COMMANDS = {
-    "rotate": (("snapshot", "check", "verify", "status"), ()),
+    "rotate": (("snapshot", "check", "verify", "status", "wake", "due"), ("--app-session",)),
     "intent": (("propose", "show"), ("--restate", "--path", "--target", "--class")),
     "decide": (None, ("--undo",)),
     "park": ((), ("--question", "--action")),
@@ -32,8 +34,6 @@ COMMANDS = {
 INTERPRETERS = ("python3", "python", "py")
 PRIVATE_NAME_RE = re.compile(r"\A\.env|\.(?:pem|key|p12|pfx|kdbx)\Z|\Aid_|credential|secret|token|passw", re.I)
 SYSTEM_ROOTS = ("/proc", "/sys", "/dev", "/etc", "/run", "/root")
-START_KEYS = {"title", "prompt", "background", "initiation", "context", "use_worktree", "name", "wake_when_done",
-              "model", "effort"}
 
 
 def literal(command: str) -> bool:
@@ -82,6 +82,8 @@ def own_command(command: str, sid: str) -> bool:
             if name == "--session" and value != sid:
                 return False
         position += 1
+    if rest[1] == "rotate" and free[:1] == ["sent"]:
+        return len(free) == 2 and bool(re.fullmatch(r"[0-9a-f]{16}", free[1]))
     if actions is None:
         return len(free) == 1
     return (len(free) == 1 and free[0] in actions) if actions else not free
@@ -129,20 +131,27 @@ def read_first(ctx: ledger.Ctx, path: Path) -> bool:
     return path in listed and path.is_file() and not private(path)
 
 
-def successor_start(ctx: ledger.Ctx, tool_input: dict) -> bool:
-    """Exactly the start the rotation steps print: this machine, this mode, the takeover line alone."""
-    return (not set(tool_input) - START_KEYS
-            and str(tool_input.get("prompt", "")).strip() == rotation.takeover_line(ctx.lineage["id"])
-            and " ".join(str(tool_input.get("background", "")).split()) == rotation.SUCCESSOR_BACKGROUND
-            and tool_input.get("initiation") in ("user_asked", "own_initiative")
-            and tool_input.get("context") in (None, "fresh")
-            and not tool_input.get("use_worktree"))
+def rotation_step(ctx: ledger.Ctx, tool: str, tool_input: dict) -> str | None:
+    """Which rotation call this is, when its input is exactly the printed one."""
+    if tool == wake.SELF_TOOL and tool_input == {"session_id": "self"}:
+        return "self"
+    if tool == wake.CLEAR_TOOL and tool_input.get("session_id") == "self" \
+            and not set(tool_input) - {"session_id", "session"}:
+        return "clear"
+    task = wake.waker_task(rotation.ctl())
+    if tool == wake.CREATE_TOOL and tool_input == task:
+        return "create"
+    if tool == wake.RUN_TOOL and tool_input == {"taskId": task["taskId"]}:
+        return "run"
+    return None
 
 
 def approves(ctx: ledger.Ctx, tool: str, tool_input: dict) -> bool:
     """Whether the main session's call is housekeeping the gate may approve."""
     if tool == "Bash":
         return own_command(str(tool_input.get("command", "")), ctx.sid)
+    if tool == wake.SEND_TOOL:
+        return bool(ctx.session.get("waker_run")) and wake.is_wake_send(tool_input)
     if tool not in ("Read", "Write", "Edit"):
         return False
     path = real_target(str(tool_input.get("file_path", "")))

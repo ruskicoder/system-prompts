@@ -67,7 +67,7 @@ class FocusTests(Gov):
 
     def test_stop_stays_silent_when_a_condition_is_missing(self):
         self.plan()
-        cases = [("status?", "Half done. Shall I go on?", {}), ("fix the other bug too", "On it.", {}),
+        cases = [("fix the other bug too", "On it.", {}),
                  ("add a status column", "Added.", {}), ("status?", "Waiting.", {"background_tasks": [{"id": "1"}]}),
                  ("status?", "Waiting.", {"session_crons": [{"id": "1"}]}),
                  ("status?", "Half done.", {"active": True})]
@@ -78,6 +78,13 @@ class FocusTests(Gov):
         self.gate(PLAN, {"done": [2]})
         self.prompt("status?")
         self.assertEqual({}, self.stop("Nothing in progress."))
+
+    def test_a_question_gets_the_dialog_and_no_resume_push(self):
+        self.plan()
+        self.prompt("status?")
+        reason = self.stop("Half done. Shall I go on?")["reason"]
+        self.assertIn("do not ask for leave", reason)
+        self.assertNotIn("harness focus", reason)
 
     def test_stop_and_a_new_task_clear_the_record(self):
         self.plan()

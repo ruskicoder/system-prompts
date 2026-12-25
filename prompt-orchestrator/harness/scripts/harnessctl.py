@@ -10,6 +10,8 @@
     harnessctl.py review brief --orchestrator ID (--pr N | --range BASE..HEAD) [--repo DIR] [--profile generic|rewrite] [--remote NAME] [--base REF] [--out FILE]
     harnessctl.py review verify --report FILE|- (--pr N | --ref REF) [--repo DIR] [--remote NAME]
     harnessctl.py rotate snapshot|check|verify|status [--session ID]
+    harnessctl.py rotate wake --app-session local_ID [--session ID]     record the clear and wake of this session
+    harnessctl.py rotate due | sent TOKEN                              the waker run
     harnessctl.py intent propose --restate TEXT [--path P ...] [--target T ...] [--class C ...] [--session ID]
     harnessctl.py intent show [--session ID]
     harnessctl.py decide TEXT [--undo TEXT] [--session ID]     log a choice no tool call shows
@@ -165,8 +167,29 @@ def session_ctx(args):
     return sid, ledger
 
 
+def cmd_waker(args) -> int:
+    """`rotate due` and `rotate sent`. They act on the recorded entries, not on the calling session."""
+    import rotation
+    import wake
+    if args.rotate_cmd == "sent":
+        wake.sent(args.token)
+        print("recorded")
+        return 0
+    entry, waiting = wake.due(wake.WAIT if args.wait is None else args.wait)
+    if not entry:
+        print("nothing to wake" + (": a session was not cleared in time" if waiting else "") + ". End your reply.")
+        return 0
+    print(f"1. Load {wake.SEND_TOOL} with ToolSearch. Call it with session_id \"{entry['app_session']}\" and exactly "
+          f"this message on one line.\n{wake.message(entry)}\n"
+          f"2. Run {rotation.ctl()} rotate sent {entry['token']}\n"
+          f"3. Run {rotation.ctl()} rotate due again.")
+    return 0
+
+
 def cmd_rotate(args) -> int:
     import rotation
+    if args.rotate_cmd in ("due", "sent"):
+        return cmd_waker(args)
     sid, ledger = session_ctx(args)
     with h.lock(sid):
         ctx = ledger.Ctx(sid)
@@ -185,6 +208,10 @@ def cmd_rotate(args) -> int:
             print("\n".join(["handover rejected:", *problems]) if problems else
                   f"handover ready. Takeover line: {rotation.takeover_line(ctx.lineage['id'])}")
             return 1 if problems else 0
+        if args.rotate_cmd == "wake":
+            problem = rotation.record_wake(ctx, args.app_session)
+            print(problem or "wake recorded. Go on with step 5.")
+            return 1 if problem else 0
         if args.rotate_cmd == "verify":
             ok, lines = rotation.verify(ctx)
             ctx.save()
@@ -302,8 +329,11 @@ def main(argv=None) -> int:
         command.add_argument("--session", help="default: CLAUDE_CODE_SESSION_ID")
         return command
 
-    p = with_session(sub.add_parser("rotate", help="handover snapshot, check, verify and status"))
-    p.add_argument("rotate_cmd", choices=("snapshot", "check", "verify", "status"))
+    p = with_session(sub.add_parser("rotate", help="handover snapshot, check, clear and wake, verify and status"))
+    p.add_argument("rotate_cmd", choices=("snapshot", "check", "wake", "due", "sent", "verify", "status"))
+    p.add_argument("token", nargs="?", default="")
+    p.add_argument("--app-session", default="")
+    p.add_argument("--wait", type=float, help="seconds `due` waits for a clear")
     p.set_defaults(func=cmd_rotate)
     p = with_session(sub.add_parser("intent", help="record or show the intent contract"))
     p.add_argument("intent_cmd", choices=("propose", "show"))
