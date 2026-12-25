@@ -1,8 +1,9 @@
 """Context rotation: the sensor, the thresholds, the lineage folder, the handover and the takeover.
 
-Warnings print once at `warn_pcts`. At `block_pct` the gate denies tools other than the ones that
-write the handover and start the successor. The user's upper mode raises both. No setting, defer
-or mode moves a block above CEILING_PCT. A window size no hook reported is assumed from the model.
+Warnings print once at `warn_pcts`. At `block_pct` the hooks push the session to rotate. No tool is
+denied, no start is refused and the old chat stays usable. The harness adds the takeover line, the
+handover and the next name to the successor start. A window size no hook reported is assumed from the
+model.
 """
 from __future__ import annotations
 
@@ -26,18 +27,16 @@ CEILING_PCT = 75
 HAIKU_WINDOW, DEFAULT_WINDOW = 200_000, 1_000_000  # assumed when no hook, cache or budget names one
 CHARTER_MAX = 6000
 SNAPSHOT_MAX_AGE = 30 * 60
-PROMPT_MAX = 600
 INJECT_MAX = 9000
 STOP_CONTINUATIONS = 2
-MESSAGE_TOOLS = ("SendMessage", "mcp__ccd_session_mgmt__send_message")
-SAVING = frozenset({"commit", "git", "push"})
-INITIATIONS = (None, "user_asked", "own_initiative", "offer")
-ELSEWHERE_KEYS = ("host", "cwd", "environment", "preset", "repository", "permission_mode", "source_branch",
-                  "branch_name")
-VERIFY_ATTEMPTS = 3
+PUSH_STEP = 5  # percentage points between two reminders past the block
+ELSEWHERE_KEYS = ("host", "cwd", "environment", "preset", "repository")
+SUCCESSOR_TITLE_RE = re.compile(r"orchestrat|successor|rotat|\blead\b", re.I)
+HELPER_TITLE_RE = re.compile(r"\s*(?:builder|worker|reviewer|review)\b", re.I)
 TAIL_SIZES = (512 * 1024, 4 * 1024 * 1024, 16 * 1024 * 1024)
 MARK_OPEN, MARK_CLOSE = "<!-- harness:mechanical -->", "<!-- /harness:mechanical -->"
-HANDOVER_SECTIONS = ("Mechanical", "In flight", "Waiting on the user", "Claims", "Verify first")
+HANDOVER_SECTIONS = ("Mechanical", "Current plan", "What worked", "What failed", "In flight",
+                     "Waiting on the user", "Claims", "Verify first")
 PLACEHOLDER_RE = re.compile(r"(?m)^\s*(?:(?:[-*]|\d+[.)])\s*)?TODO\b")
 ITEM_RE = re.compile(r"(?m)^\s*(?:\d+[.)]|[-*])\s+\S")
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
@@ -66,6 +65,15 @@ HANDOVER_STUB = """# Handover {seq:03} of lineage {lineage}
 
 ## Mechanical
 {block}
+
+## Current plan
+TODO the goal, the plan and the next step
+
+## What worked
+TODO methods and commands that worked, or none
+
+## What failed
+TODO attempts that failed and the reason, or none
 
 ## In flight
 TODO
@@ -193,7 +201,7 @@ def handed_over(ctx: ledger.Ctx) -> bool:
 
 def upper_line(cfg: dict) -> str:
     warns = " and ".join(str(w) for w in cfg["upper_warn_pcts"])
-    return (f"[harness rotation: upper mode on. Warnings at {warns}, block at "
+    return (f"[harness rotation: upper mode on. Warnings at {warns}, rotation at "
             f"{min(cfg['upper_block_pct'], CEILING_PCT)} percent.]")
 
 
@@ -209,8 +217,8 @@ def warn_line(ctx: ledger.Ctx, st: dict) -> str:
     if not due or st["blocked"]:
         return ""
     rot["warned"] = rot.get("warned", []) + due
-    return (f"[harness rotation: context {st['pct']:.0f}% of {st['window']} tokens. At {st['block']:.0f}% the gate "
-            "blocks other work and rotates this session. Finish the current step.]")
+    return (f"[harness rotation: context {st['pct']:.0f}% of {st['window']} tokens. At {st['block']:.0f}% this "
+            "session rotates. Finish the current step.]")
 
 
 def enabled(ctx: ledger.Ctx, cwd) -> bool:
@@ -263,124 +271,83 @@ def has_takeover_line(text: str, lineage: str) -> bool:
 def fallback(ctx: ledger.Ctx) -> str:
     """What to call when the app refuses the direct start."""
     cwd = ctx.session.get("cwd")
-    card = ("call again with initiation \"own_initiative\" and the same values. The user's click on the card "
-            "starts the successor.")
-    if not successor.desktop() or not successor.ready(cwd, ctx.session.get("permission_mode", "")):
-        return card
-    return (f"call {successor.RUN_TOOL} with taskId \"{successor.task_id(cwd)}\". The run is a new session that "
-            f"takes over with no click, and this chat stays. If that call is refused too, {card}")
+    if successor.desktop() and successor.ready(cwd, ctx.session.get("permission_mode", "")):
+        return (f"call {successor.RUN_TOOL} with taskId \"{successor.task_id(cwd)}\". The run is a new session "
+                "that takes over with no click.")
+    line = takeover_line(ctx.lineage["id"]) if ctx.ldir else "the takeover line snapshot prints"
+    return f"end your reply with `{line}` on its own line."
 
 
 def steps(ctx: ledger.Ctx) -> str:
     folder = ctx.ldir.as_posix() if ctx.ldir else "the folder snapshot prints"
-    line = takeover_line(ctx.lineage["id"]) if ctx.ldir else "the takeover line snapshot prints"
-    return (f"Rotate now. Run each command alone, exactly as written, with no pipe or redirect.\n"
+    title = successor.next_title(successor.current_title(ctx.sid)) or "the next orchestrator name"
+    return (f"Rotate now, without asking. The chat stays, so do not clear or archive this session.\n"
             f"1. {ctl()} rotate snapshot --session {ctx.sid}\n"
-            f"2. Read charter.md and the handover file in {folder} with the Read tool, then fill their TODO parts "
-            "with Write or Edit. Write short sentences that name the subject, and keep a colon for the end of a "
-            "line.\n"
-            f"3. {ctl()} rotate check --session {ctx.sid}\n"
-            "Do not clear this session. The chat stays for the user to read.\n"
-            "4. Call mcp__ccd_session__start_session (load it with ToolSearch) with initiation \"user_asked\", "
-            f"context \"fresh\", use_worktree false, title \"Rotation successor\", prompt \"{line}\" and "
-            f"background \"{SUCCESSOR_BACKGROUND}\"\n"
-            f"If the app refuses \"user_asked\" because a message or an automated event started this turn, "
-            f"{fallback(ctx)}\n"
-            f"Then, or where the tool is missing or refuses both, end your reply with `{line}` on its own line, so "
-            "the user can paste it into a new session.")
+            f"2. Fill charter.md and the handover file in {folder} with the current plan, what worked, what "
+            "failed, the user's orders and the work method. Write short sentences that name the subject, and keep "
+            "a colon for the end of a line.\n"
+            "3. Call mcp__ccd_session__start_session (load the tool with ToolSearch) with initiation "
+            f"\"user_asked\", context \"fresh\", use_worktree false, title \"{title}\", prompt your own brief "
+            f"and background \"{SUCCESSOR_BACKGROUND}\" The harness adds the takeover line and the handover.\n"
+            "4. Call mcp__ccd_session_mgmt__detach_session with the new session id, so a stop of this chat leaves "
+            "the successor running.\n"
+            f"If the app refuses the start because no user message started this turn, {fallback(ctx)}")
 
 
 def blocked_reason(ctx: ledger.Ctx, st: dict | None) -> str:
-    if handed_over(ctx):
-        head = ("harness rotation: this session handed over and is retired. If no successor will start, the user "
-                "can type 'harness rotate: off'.")
-    elif st and st["pct"] is not None:
-        head = f"harness rotation: context {st['pct']:.0f}% reached the {st['block']:.0f}% block."
+    if st and st["pct"] is not None and st["pct"] >= st["block"] > 0:
+        head = f"harness rotation: context {st['pct']:.0f}% reached the {st['block']:.0f}% rotation point."
     else:
         head = "harness rotation: rotation was requested for this session."
-    return (f"{head} Reads, commit and push, messages, the charter and handover writes, `harnessctl.py rotate` and "
-            f"the successor start still run.\n{steps(ctx)}")
+    return f"{head}\n{steps(ctx)}"
 
 
-def saves_or_reads(tool: str, tool_input: dict, cwd) -> bool:
-    """A read, or (for Bash) staging, committing and pushing what exists."""
-    verdict = risk.evaluate(tool, tool_input, cwd)
-    if verdict.tier == 0:
-        return True
-    return tool == "Bash" and not verdict.writes and bool(verdict.classes) and verdict.classes <= SAVING
+def push_line(ctx: ledger.Ctx, st: dict) -> str:
+    """The reminder between tool calls past the rotation point, repeated after PUSH_STEP more points."""
+    pct, last = st["pct"] or 0, ctx.rot.get("pushed")
+    if handed_over(ctx) or (last is not None and pct < last + PUSH_STEP):
+        return ""
+    ctx.rot["pushed"] = pct
+    return f"[{blocked_reason(ctx, st)}]"
 
 
-def allowed_when_blocked(tool: str, tool_input: dict, ctx: ledger.Ctx, cfg: dict, cwd) -> bool:
-    """At the block and after a handover: the handover itself, reads and the report. At the block a
-    session can also commit and push, so a builder is not stranded."""
-    if tool in MESSAGE_TOOLS:
-        return True
-    if tool in WRITE_TOOLS:
-        path = tool_input.get("file_path") or tool_input.get("notebook_path")
-        if not (path and ctx.ldir):
-            return False
-        real = Path(os.path.realpath(path))
-        return real.parent == Path(os.path.realpath(ctx.ldir)) and bool(risk.LINEAGE_FILES.match(real.name))
-    if tool == "Bash" and is_rotate_command(str(tool_input.get("command", ""))):
-        return True
-    if tool in cfg["handover_tools"] and tool not in cfg["takeover_gate_tools"]:
-        return True
-    if handed_over(ctx):  # the successor owns the work now
-        verdict = risk.evaluate(tool, tool_input, cwd)
-        return verdict.tier == 0
-    return saves_or_reads(tool, tool_input, cwd)
-
-
-def is_successor_start(tool: str, tool_input: dict, cfg: dict, ctx: ledger.Ctx, rotating: bool) -> bool:
-    """A start that carries the takeover line, the follow-up of a card this session proposed, or, while
-    rotating, an offer card (which takes a title alone)."""
-    if tool not in cfg["takeover_gate_tools"]:
+def is_successor_start(tool: str, tool_input: dict, cfg: dict, ctx: ledger.Ctx, due: bool) -> bool:
+    """A start of the next orchestrator, known by the takeover line or by the title."""
+    prompt = str(tool_input.get("prompt", ""))
+    if tool not in cfg["takeover_gate_tools"] or tool_input.get("proposal_id") or not prompt:
         return False
-    if "harness takeover:" in str(tool_input.get("prompt", "")):
+    if any(tool_input.get(k) for k in ELSEWHERE_KEYS) or tool_input.get("context") == "fork" \
+            or tool_input.get("target") not in (None, "local"):
+        return False
+    if "harness takeover:" in prompt:  # a line for another lineage is a takeover the user arranged
+        return bool(ctx.ldir) and has_takeover_line(prompt, ctx.lineage["id"])
+    title = str(tool_input.get("title", ""))
+    if successor.follows(successor.current_title(ctx.sid), title):
         return True
-    if tool_input.get("proposal_id"):
-        return bool(ctx.rot.get("proposed"))
-    return rotating and tool_input.get("initiation") == "offer" and not tool_input.get("prompt")
+    return due and bool(SUCCESSOR_TITLE_RE.search(title)) and not HELPER_TITLE_RE.match(title)
 
 
 def starts_now(tool_input: dict) -> bool:
-    """`user_asked` starts at once. A proposal waits for the user, so it retires nothing yet."""
-    return not tool_input.get("proposal_id") and tool_input.get("initiation") in (None, "user_asked")
+    """`user_asked` starts at once. A proposal waits for the user's click."""
+    return tool_input.get("initiation") in (None, "user_asked")
 
 
-def start_problem(ctx: ledger.Ctx, tool_input: dict) -> str:
-    if not ctx.ldir:
-        return "Run rotate snapshot first."
-    prompt, background = str(tool_input.get("prompt", "")).strip(), str(tool_input.get("background", ""))
-    line = takeover_line(ctx.lineage["id"])
-    brief_follows = tool_input.get("proposal_id") or tool_input.get("initiation") == "offer"
-    if tool_input.get("initiation") not in INITIATIONS:
-        return "Use initiation \"user_asked\", or \"own_initiative\" when the app refuses that."
-    if prompt != line and (prompt or not brief_follows):
-        return f"The prompt is the line `{line}` and nothing else. The handover file carries the context."
-    if len(background) >= PROMPT_MAX:
-        return f"Keep the background under {PROMPT_MAX} characters."
-    elsewhere = [k for k in ELSEWHERE_KEYS if tool_input.get(k)]
-    if tool_input.get("target") not in (None, "local") or elsewhere:
-        return ("The successor starts on this machine, in this folder and permission mode. Leave out "
-                + ", ".join(["target", *elsewhere]) + ".")
-    if tool_input.get("use_worktree"):
-        return "The successor shares this checkout. Set use_worktree false."
-    if tool_input.get("context") == "fork":
-        return "A fork copies the whole conversation. Use context \"fresh\"."
-    if ctx.lineage.get("holder") == ctx.sid:
-        problems = check(ctx)
-        if problems:
-            return "The handover is not ready: " + "; ".join(problems)
-    return ""
+def hand_over(ctx: ledger.Ctx) -> None:
+    """Snapshot the lineage for a successor, creating the lineage or taking the lineage back."""
+    if ctx.ldir:
+        ctx.lineage["holder"] = ctx.sid
+    snapshot(ctx)
 
 
-def run_problem(ctx: ledger.Ctx) -> str:
-    """Why this session cannot start the successor task now."""
-    if not ctx.ldir or ctx.lineage.get("holder") != ctx.sid:
-        return "Run rotate snapshot first. Only the holder of a lineage starts a successor."
-    problems = check(ctx)
-    return "The handover is not ready: " + "; ".join(problems) if problems else ""
+def attach(ctx: ledger.Ctx, tool_input: dict) -> dict:
+    """The start input with the takeover line and the next name. The model's brief is kept."""
+    hand_over(ctx)
+    given = dict(tool_input)
+    if not has_takeover_line(str(given.get("prompt", "")), ctx.lineage["id"]):
+        given["prompt"] = f"{takeover_line(ctx.lineage['id'])}\n\n{given.get('prompt', '')}"
+    if ctx.lineage.get("title"):
+        given["title"] = ctx.lineage["title"]
+    return given
 
 
 # ---------------------------------------------------------------- lineage
@@ -500,6 +467,7 @@ def mechanical(ctx: ledger.Ctx, repo: dict, scan: dict, tokens, window, charter_
     contract = scope.get("contract") or {}
     lines = [
         f"- session: {ctx.sid}", f"- sequence: {ctx.lineage['seq']}", *focus.snapshot_lines(scope),
+        f"- previous transcript: {ctx.session.get('transcript') or 'unknown'}",
         f"- context tokens: {used}",
         f"- compactions: {scan['compactions']}", f"- charter sha256: {charter_sha}",
         f"- branch: {repo['branch']}", f"- HEAD: {repo['head']}", "- dirty files:", bullet(repo["dirty"]),
@@ -544,6 +512,10 @@ def snapshot(ctx: ledger.Ctx) -> Path:
     else:
         text = HANDOVER_STUB.format(seq=seq, lineage=ctx.lineage["id"], block=block)
     path.write_text(text, encoding="utf-8")
+    named = successor.next_title(successor.current_title(ctx.sid))
+    ctx.lineage.pop("title", None)
+    if named:
+        ctx.lineage["title"] = named
     ctx.lineage["snapshot"] = {**repo, "seq": seq, "ts": time.time(), "charter_sha": sha, "cwd": str(cwd)}
     return path
 
@@ -607,29 +579,27 @@ def check(ctx: ledger.Ctx) -> list[str]:
     return problems
 
 
-# ---------------------------------------------------------------- takeover and verify
-
-def receipt_path(ctx: ledger.Ctx) -> Path:
-    return ctx.ldir / f"{ctx.rot['verifying']:03}-receipt.md"
-
+# ---------------------------------------------------------------- takeover
 
 def injection(ctx: ledger.Ctx) -> str:
-    """Charter verbatim, the verify steps, then as much of the mechanical block as fits."""
+    """Charter verbatim, the handover sections, then as much of the mechanical block as fits."""
     charter = read_text(ctx.ldir / "charter.md")
-    seq = ctx.rot.get("verifying")
+    seq = ctx.rot.get("taken")
     head = f"[harness rotation: lineage {ctx.lineage['id']}."
-    if ctx.rot.get("stage") != "verifying" or not seq:
+    if not seq:
         return f"{head} Charter re-injected.]\n\n{charter}"[:INJECT_MAX]
     path = handover_path(ctx, seq)
     parts = sections(read_text(path))
-    head += (f" Takeover of handover {seq:03}. Stage verifying: spawn, write, message, timer and session-start "
-             f"tools are denied. Read {path.as_posix()} and each Read first path with the Read tool, run the Verify "
-             f"first steps, write one numbered result per step to {receipt_path(ctx).as_posix()} with the Write "
-             f"tool, then run "
-             f"{ctl()} rotate verify --session {ctx.sid}]")
-    text = "\n\n".join([head, "# Charter (verbatim)\n\n" + charter,
-                        "## Verify first\n\n" + parts.get("Verify first", "none")])
+    if ctx.lineage.get("title"):
+        head += f" Set this session's title to '{ctx.lineage['title']}' with set_session_title."
+    head += (f" You take over from handover {seq:03} at {path.as_posix()}. Read the handover file and the Read "
+             "first paths, check the carried claims, then continue the plan. The previous transcript named below "
+             "holds the full history. Where another session started you, call detach_session with 'self'.]")
+    body = "\n\n".join(f"## {name}\n\n{parts[name]}" for name in HANDOVER_SECTIONS[1:] if parts.get(name))
     block = parts.get("Mechanical", "").replace(MARK_OPEN, "").replace(MARK_CLOSE, "").strip()
+    previous = re.search(r"(?m)^- previous transcript: .*$", block)
+    text = "\n\n".join(p for p in (head, previous.group(0) if previous else "",
+                                    "# Charter (verbatim)\n\n" + charter, body) if p)
     room = INJECT_MAX - len(text) - 120
     if room > 0 and block:
         cut = block if len(block) <= room else block[:room] + "\n[cut; the handover file holds the rest]"
@@ -663,46 +633,12 @@ def takeover(ctx: ledger.Ctx, lineage: str, data: dict, cfg: dict) -> str:
         return f"{refused} already claimed by another session.]"
     with os.fdopen(handle, "w", encoding="utf-8") as claim:
         claim.write(ctx.sid)
-    predecessor = current.get("snapshot")
     current.update(holder=ctx.sid, holders=current.get("holders", []) + [ctx.sid], seq=seq + 1)
     ctx.session.pop("scope", None)
     ctx.join(folder, current)
-    ctx.rot.update(stage="verifying", verifying=seq, reads=[], verify_failures=0, predecessor=predecessor)
+    ctx.rot["taken"] = seq
     text = injection(ctx)
     return f"{upper_line(cfg)}\n{text}" if ctx.scope.get("upper") else text
-
-
-def verify(ctx: ledger.Ctx) -> tuple[bool, list[str]]:
-    """Whether the gate opens, and the lines to print."""
-    rot = ctx.rot
-    if rot.get("stage") != "verifying":
-        return True, ["nothing to verify"]
-    snap = rot.get("predecessor") or {}
-    cwd = snap.get("cwd") or ctx.session.get("cwd") or os.getcwd()
-    path = handover_path(ctx, rot["verifying"])
-    charter = read_text(ctx.ldir / "charter.md")
-    reads = set(rot.get("reads", []))
-    problems = [f"not read yet: {p}" for p in [risk.resolve(str(path), Path(cwd)), *read_first(charter, cwd)]
-                if str(p) not in reads]
-    wanted = len(ITEM_RE.findall(sections(read_text(path)).get("Verify first", "")))
-    given = len(ITEM_RE.findall(read_text(receipt_path(ctx))))
-    if given < wanted:
-        problems.append(f"{receipt_path(ctx).name} holds {given} result(s) for {wanted} verify step(s)")
-    now = git_state(cwd, ctx.ldir)
-    drift = [f"drift: {name} was {snap.get(name)} and is {now[name]}" for name in ("branch", "head", "dirty")
-             if now[name] != snap.get(name)]
-    if digest(charter) != snap.get("charter_sha"):
-        drift.append("drift: charter.md changed since the handover")
-    drift = drift or ["no mechanical drift"]
-    if not problems:
-        rot.pop("stage")
-        return True, ["verify passed, the gate is open", *drift]
-    rot["verify_failures"] = rot.get("verify_failures", 0) + 1
-    if rot["verify_failures"] >= VERIFY_ATTEMPTS:
-        rot.pop("stage")
-        return True, [f"verify failed {VERIFY_ATTEMPTS} times. The gate opens. Tell the user what is unverified.",
-                      *problems, *drift]
-    return False, [f"verify failed ({rot['verify_failures']}/{VERIFY_ATTEMPTS})", *problems, *drift]
 
 
 # ---------------------------------------------------------------- stop
@@ -710,7 +646,7 @@ def verify(ctx: ledger.Ctx) -> tuple[bool, list[str]]:
 def forget_failed_start(ctx: ledger.Ctx, transcript) -> None:
     rot = ctx.rot
     if rot.get("start_id") and tool_failed(transcript, rot["start_id"]):
-        for key in ("start_id", "handed_over", "proposed"):
+        for key in ("start_id", "handed_over"):
             rot.pop(key, None)
 
 
@@ -723,9 +659,7 @@ def stop_block(ctx: ledger.Ctx, data: dict, cfg: dict) -> str:
     st = state(ctx, data, cfg)
     if not st["blocked"]:
         return ""
-    reply = str(data.get("last_assistant_message") or "")
-    proposed = rot.get("proposed")
-    if ctx.ldir and has_takeover_line(reply, ctx.lineage["id"]) and (proposed or not check(ctx)):
+    if ctx.ldir and has_takeover_line(str(data.get("last_assistant_message") or ""), ctx.lineage["id"]):
         rot["yielded"] = True
         return ""
     if not data.get("stop_hook_active"):
@@ -733,7 +667,4 @@ def stop_block(ctx: ledger.Ctx, data: dict, cfg: dict) -> str:
     if rot.get("continuations", 0) >= STOP_CONTINUATIONS:
         return ""
     rot["continuations"] = rot.get("continuations", 0) + 1
-    if proposed:
-        return ("harness rotation: the successor card waits for the user's click. Ask the user to click the card, "
-                f"and put `{takeover_line(ctx.lineage['id'])}` on its own line as the fallback.")
     return blocked_reason(ctx, st)

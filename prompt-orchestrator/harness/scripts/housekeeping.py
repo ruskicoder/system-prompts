@@ -5,9 +5,7 @@ Approval is narrow on purpose, and the other calls keep the user's permission ru
 
 - Read of a file in this session's lineage folder, and Write or Edit of its charter, handover and
   receipt by the holder. Hook-owned state stays out, because it holds grants and confirmations.
-- Read of the handover's `Read first` files during the verify stage, except private files.
 - One plain `harnessctl.py rotate|intent|decide|park|parked` command for this session.
-- The successor start that a due rotation asks for, in exactly the printed form.
 """
 from __future__ import annotations
 
@@ -23,17 +21,13 @@ import rotation
 
 # group -> (actions, or None for one free text, or () for none; options besides --session)
 COMMANDS = {
-    "rotate": (("snapshot", "check", "verify", "status"), ()),
+    "rotate": (("snapshot", "check", "status"), ()),
     "intent": (("propose", "show"), ("--restate", "--path", "--target", "--class")),
     "decide": (None, ("--undo",)),
     "park": ((), ("--question", "--action")),
     "parked": ((), ()),
 }
 INTERPRETERS = ("python3", "python", "py")
-PRIVATE_NAME_RE = re.compile(r"\A\.env|\.(?:pem|key|p12|pfx|kdbx)\Z|\Aid_|credential|secret|token|passw", re.I)
-SYSTEM_ROOTS = ("/proc", "/sys", "/dev", "/etc", "/run", "/root")
-START_KEYS = {"title", "prompt", "background", "initiation", "context", "use_worktree", "name", "wake_when_done",
-              "model", "effort"}
 
 
 def literal(command: str) -> bool:
@@ -103,42 +97,6 @@ def lineage_file(ctx: ledger.Ctx, path: Path, write: bool) -> bool:
     return ctx.lineage.get("holder") == ctx.sid and not linked and bool(risk.LINEAGE_FILES.match(path.name))
 
 
-def private(path: Path) -> bool:
-    """A file the harness never approves by itself, whatever a charter lists."""
-    text = path.as_posix()
-    if any(text == root or text.startswith(root + "/") for root in SYSTEM_ROOTS) or PRIVATE_NAME_RE.search(path.name):
-        return True
-    home = Path(os.path.realpath(Path.home()))
-    if home not in path.parents:
-        return False
-    rel = path.relative_to(home).as_posix()
-    if re.match(r"\.claude/projects/[^/]+/memory/|\.config/Claude/side-session-notes/", rel):
-        return False
-    return any(part.startswith(".") for part in rel.split("/"))
-
-
-def read_first(ctx: ledger.Ctx, path: Path) -> bool:
-    """A `Read first` file of the charter as it was handed over, while the successor verifies."""
-    if ctx.rot.get("stage") != "verifying" or not ctx.ldir:
-        return False
-    handed = ctx.rot.get("predecessor") or {}
-    charter = rotation.read_text(ctx.ldir / "charter.md")
-    if rotation.digest(charter) != handed.get("charter_sha"):
-        return False
-    listed = rotation.read_first(charter, handed.get("cwd") or ".")
-    return path in listed and path.is_file() and not private(path)
-
-
-def successor_start(ctx: ledger.Ctx, tool_input: dict) -> bool:
-    """Exactly the start the rotation steps print: this machine, this mode, the takeover line alone."""
-    return (not set(tool_input) - START_KEYS
-            and str(tool_input.get("prompt", "")).strip() == rotation.takeover_line(ctx.lineage["id"])
-            and " ".join(str(tool_input.get("background", "")).split()) == rotation.SUCCESSOR_BACKGROUND
-            and tool_input.get("initiation") in ("user_asked", "own_initiative")
-            and tool_input.get("context") in (None, "fresh")
-            and not tool_input.get("use_worktree"))
-
-
 def approves(ctx: ledger.Ctx, tool: str, tool_input: dict) -> bool:
     """Whether the main session's call is housekeeping the gate may approve."""
     if tool == "Bash":
@@ -148,4 +106,4 @@ def approves(ctx: ledger.Ctx, tool: str, tool_input: dict) -> bool:
     path = real_target(str(tool_input.get("file_path", "")))
     if not path:
         return False
-    return lineage_file(ctx, path, tool != "Read") or (tool == "Read" and read_first(ctx, path))
+    return lineage_file(ctx, path, tool != "Read")

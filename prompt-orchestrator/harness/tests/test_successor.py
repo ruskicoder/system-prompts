@@ -48,34 +48,33 @@ class SuccessorTests(Gov):
                 self.percent(percent)
                 self.assertEqual("deny", self.decision(self.gate(CLEAR, {"session_id": "self"})))
 
-    def test_the_block_names_the_task_only_when_the_task_keeps_the_mode(self):
+    def test_the_order_names_the_task_only_when_the_task_keeps_the_mode(self):
         self.handover()
         self.percent(66)
-        self.ask()
-        self.assertNotIn(successor.RUN_TOOL, self.bash(WORK)["permissionDecisionReason"])
+        self.assertNotIn(successor.RUN_TOOL, self.ask())
         self.app_task("")
-        self.assertNotIn(successor.RUN_TOOL, self.bash(WORK)["permissionDecisionReason"])
+        self.assertNotIn(successor.RUN_TOOL, self.ask())
         self.app_task()
-        reason = self.bash(WORK)["permissionDecisionReason"]
+        reason = self.ask()
         self.assertIn(successor.task_id(self.repo), reason)
-        self.assertIn("Do not clear", reason)
+        self.assertIn("do not clear", reason)
 
     def test_the_task_run_hands_over_to_a_new_session(self):
         self.handover()
         self.percent(66)
         self.app_task()
         self.assertNotEqual("deny", self.decision(self.run_task()))
-        self.assertIn("handed over", self.bash(WORK)["permissionDecisionReason"])
+        self.assertNotIn("rotate snapshot", self.note(self.bash(WORK)))
         self.assertEqual({}, self.stop("The successor runs."))
         other = self.home / "s2.jsonl"
         self.write_transcript(5_000, other)
         out = self.ask("s2", self.scheduled_prompt(), transcript=other)
-        self.assertIn("Takeover of handover 001", out)
+        self.assertIn("You take over from handover 001", out)
         third = self.home / "s3.jsonl"
         self.write_transcript(5_000, third)
-        self.assertNotIn("Takeover", self.ask("s3", self.scheduled_prompt(), transcript=third))
+        self.assertNotIn("take over", self.ask("s3", self.scheduled_prompt(), transcript=third))
 
-    def test_a_refused_run_leaves_the_session_in_charge(self):
+    def test_a_refused_run_keeps_the_push(self):
         self.handover()
         self.percent(66)
         self.app_task()
@@ -83,12 +82,13 @@ class SuccessorTests(Gov):
         with self.transcript.open("a") as out:
             out.write(json.dumps({"type": "user", "message": {"content": [
                 {"type": "tool_result", "tool_use_id": "tu1", "is_error": True}]}}) + "\n")
-        self.assertIn("block", self.bash(WORK)["permissionDecisionReason"])
+        self.assertEqual("block", self.stop()["decision"])
 
-    def test_a_run_needs_a_checked_handover(self):
+    def test_a_run_writes_the_handover_itself(self):
         self.percent(66)
         self.app_task()
-        self.assertEqual("deny", self.decision(self.run_task()))
+        self.assertNotEqual("deny", self.decision(self.run_task()))
+        self.assertTrue((self.ctx().ldir / "001-handover.md").is_file())
 
     def test_only_the_scheduled_prompt_claims(self):
         self.assertEqual("", successor.claim(successor.PROMPT, self.repo))
@@ -111,3 +111,51 @@ class SuccessorTests(Gov):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MemoryTests(Gov):
+    """The harness keeps its records when the app gives a chat a new session id."""
+
+    def setUp(self):
+        super().setUp()
+        self.env["CLAUDE_CODE_ENTRYPOINT"] = "claude-desktop"
+        self.env["XDG_CONFIG_HOME"] = str(self.home / "config")
+        self.folder = self.home / "config" / "Claude" / "claude-code-sessions" / "a" / "b"
+        self.folder.mkdir(parents=True)
+
+    def chat(self, name, sid, prior=(), title="Orchestrator 15", archived=False):
+        record = {"sessionId": f"local_{name}", "cliSessionId": sid, "priorCliSessionIds": list(prior),
+                  "title": title, "isArchived": archived}
+        (self.folder / f"local_{name}.json").write_text(json.dumps(record))
+
+    def holder(self):
+        return h.read_json(h.state_dir() / "lineage" / "orch" / "state.json")["holder"]
+
+    def test_the_lineage_follows_the_chat_to_a_new_id(self):
+        self.chat("one", "s1")
+        self.handover()
+        self.chat("one", "s9", prior=["s1"])
+        out = self.bash("ls", "s9")
+        self.assertPasses(out)
+        self.assertEqual("s9", self.holder())
+
+    def test_a_start_names_the_successor_after_the_orchestrator(self):
+        self.chat("one", "s1")
+        self.handover()
+        self.percent(30)
+        found = self.gate("mcp__ccd_session__start_session",
+                          {"initiation": "user_asked", "context": "fresh", "title": "Enterprise orchestrator 16",
+                           "prompt": "carry on", "background": "x" * 100})
+        self.assertIsNone(found, "another name stem is no successor")
+        found = self.gate("mcp__ccd_session__start_session",
+                          {"initiation": "user_asked", "context": "fresh", "title": "Orchestrator 16",
+                           "prompt": "carry on", "background": "x" * 100})
+        self.assertEqual("Orchestrator 16", found["updatedInput"]["title"])
+        self.assertIn("Orchestrator 16", self.successor())
+
+    def test_titles_count_up(self):
+        for mine, expected in (("Orchestrator 15", "Orchestrator 16"),
+                               ("Orchestrator 8: enterprise-sleeper", "Orchestrator 9: enterprise-sleeper"),
+                               ("Prompt-orchestrator lead (rotated 2026-12-15)", ""), ("Homelab", "Homelab 2")):
+            with self.subTest(mine=mine):
+                self.assertEqual(expected, successor.next_title(mine))

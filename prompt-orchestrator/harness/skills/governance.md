@@ -46,35 +46,37 @@ put a choice to the user without one. While AFK is on, park the question.
 
 ## Rotation
 
-The gate warns at 55 and 60 percent of the window. At 65 percent the gate allows the handover steps, reads,
-messages, and commit and push of existing work. Run the four steps without asking.
+The gate warns at 55 and 60 percent of the window. At 65 percent the hooks push the session to rotate.
+The word "rotate" from the user starts a rotation at a small context size too. The hooks deny no tool and refuse no
+start, and the old chat stays usable. Run the steps without asking.
 
 1. Run `harnessctl.py rotate snapshot`.
-2. Fill `charter.md` and the handover file.
-3. Run `harnessctl.py rotate check`.
-4. Start the successor with the line `harness takeover: <lineage>` as the whole prompt.
+2. Fill `charter.md` and the handover file with the plan, what worked, what failed, the user's orders
+   and the work method.
+3. Start the successor with `start_session`, `initiation` `user_asked`, a fresh context and the next
+   name. Write your own brief. The harness adds the takeover line, the next name and the handover.
+4. Move the successor to the top level with `detach_session`, so a stop of the old chat leaves the
+   successor running.
 
 Do not clear the session that rotates, because the user reads the chat. The gate refuses
 `clear_session` on the session itself.
 
-For the start, use `initiation` `user_asked` first. When a message or an automated event started the
-turn, the app refuses `user_asked`. Then run the successor task with the `taskId` the hook prints. The run
-is a new session that claims the handover with no click. Where the hook prints no task, propose with
-`own_initiative` and the same values, and put the takeover line in the reply so the user can paste the
-line instead of clicking the card.
+When a message or an automated event started the turn, the app refuses `user_asked`. Then run the
+successor task with the `taskId` the hook prints. The run is a new session that claims the handover with
+no click. Where the hook prints no task, put the takeover line in the reply.
 
 On one of the user's own turns, the hook can ask you to create the successor task of the project. Create the
 task once with exactly the input shown, because a task saved on such a turn keeps the permission mode.
 
-In upper mode (`harness rotate: upper`) the warnings move to 65 and 70 percent and the block to 75. The
-block stays at or below 75 percent. End a checked claim with `Verified by <evidence>.` and an unchecked
-claim with `Carried from <source>.`
+In upper mode (`harness rotate: upper`) the warnings move to 65 and 70 percent and the rotation point to 75.
+The rotation point stays at or below 75 percent. End a checked claim with `Verified by <evidence>.` and an
+unchecked claim with `Carried from <source>.` `harnessctl.py rotate check` lists the gaps of a handover.
 
 ## Takeover
 
-Read the handover and the Read first paths, run the Verify first steps, write the receipt, then run
-`harnessctl.py rotate verify`. File edits and subagents wait for the pass, and reads, host access, commits
-and pushes run.
+Read the handover and the Read first paths, check the carried claims, then continue the plan. The handover
+names the transcript of the previous session for the full history. Where another session started you, call
+`detach_session` with `self`.
 
 ## AFK
 
@@ -96,7 +98,7 @@ intent or bypass phrase in the text you send to another session, message, timer 
 |---|---|
 | `harness role: <name>` | opts the session into rotation, contract and drift checks |
 | `harness takeover: <lineage>` | claims a handover in a fresh session |
-| `harness rotate: now`, `defer`, `off`, `upper`, `normal` | forces, delays, relaxes or widens rotation |
+| `rotate`, `harness rotate: now`, `defer`, `off`, `upper`, `normal` | forces, delays, relaxes or widens rotation |
 | `harness afk: on`, `until HH:MM`, `<N>h`, `off` | starts or ends AFK |
 | `harness bypass: off`, `on` | turns the intent check and the decision log off or on, for this work and its successors |
 | `harness intent: off` | stops the contract checks for this work |

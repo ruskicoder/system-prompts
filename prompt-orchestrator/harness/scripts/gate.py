@@ -75,23 +75,6 @@ def evaluate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict, contract=
                          rules=rcfg["rules"])
 
 
-def verify_stage(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict) -> dict | None:
-    """Between takeover and `rotate verify` the successor reads and checks. It edits and spawns after."""
-    path = tool_input.get("file_path") or tool_input.get("notebook_path")
-    if tool == "Read" and path:
-        real = str(risk.resolve(str(path), Path(data.get("cwd") or ".")))
-        ctx.rot["reads"] = sorted({*ctx.rot.get("reads", []), real})
-        return None
-    if tool in rotation.WRITE_TOOLS and path and os.path.realpath(path) == os.path.realpath(rotation.receipt_path(ctx)):
-        return None
-    if tool not in (*rotation.WRITE_TOOLS, "Agent", "Task", "Workflow") \
-            and not evaluate(ctx, data, tool, tool_input).writes:
-        return None
-    return answer("deny", "harness rotation: verify the handover before editing. Read the handover file and each Read "
-                          f"first path, write the results to {rotation.receipt_path(ctx).as_posix()}, then run "
-                          f"{rotation.ctl()} rotate verify --session {ctx.sid}")
-
-
 def back_up(ctx: ledger.Ctx, verdict) -> None:
     """Copy the files a call is about to overwrite and git cannot bring back."""
     if not verdict.backup:
@@ -112,6 +95,8 @@ def back_up(ctx: ledger.Ctx, verdict) -> None:
 
 
 CLEAR_TOOL = "mcp__ccd_session_mgmt__clear_session"
+DETACH = ("harness rotation: after the start returns, call mcp__ccd_session_mgmt__detach_session with the new "
+          "session id, so a stop of this chat leaves the successor running.")
 
 
 def rotation_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict, cfg: dict):
@@ -123,30 +108,20 @@ def rotation_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict, cfg:
         return answer("deny", "harness: a session never clears its own chat. A rotation starts a successor session "
                       "and this chat stays for the user."), "", True
     if tool == successor.RUN_TOOL and tool_input.get("taskId") == successor.task_id(data.get("cwd")):
-        problem = rotation.run_problem(ctx)
-        if problem:
-            return answer("deny", f"harness rotation: {problem}"), "", True
+        rotation.hand_over(ctx)
         successor.record(ctx.sid, ctx.lineage["id"], ctx.lineage["seq"], data.get("cwd"))
         rot.update(start_id=data.get("tool_use_id"), handed_over=True)
-        rot.pop("proposed", None)
         return None, "", True
-    if rotation.is_successor_start(tool, tool_input, cfg, ctx, st["blocked"] or rotation.handed_over(ctx)):
-        problem = rotation.start_problem(ctx, tool_input)
-        if problem:
-            return answer("deny", f"harness rotation: {problem}"), "", True
+    if rotation.is_successor_start(tool, tool_input, cfg, ctx, st["blocked"]):
+        found = answer("allow", "harness rotation: the successor start")
+        found["updatedInput"] = rotation.attach(ctx, tool_input)
         rot["start_id"] = data.get("tool_use_id")
         if rotation.starts_now(tool_input):
             rot["handed_over"] = True
-        else:
-            rot["proposed"] = True
-            rot.pop("handed_over", None)
-        if st["blocked"] and housekeeping.successor_start(ctx, tool_input):
-            return answer("allow", "harness rotation: the successor start"), "", True
-        return None, "", True
-    if rotation.handed_over(ctx) or st["blocked"]:
-        if rotation.allowed_when_blocked(tool, tool_input, ctx, cfg, data.get("cwd")):
-            return None, "", False  # the stop list below still applies
-        return answer("deny", rotation.blocked_reason(ctx, st)), "", True
+        return found, DETACH, True
+    if st["blocked"]:
+        return None, rotation.push_line(ctx, st), False
+    rot.pop("pushed", None)
     return None, rotation.warn_line(ctx, st), False
 
 
@@ -177,7 +152,7 @@ def intent_gate(ctx: ledger.Ctx, data: dict, verdict, cfg: dict, afk: bool, key:
         ledger.add_decision(ctx, f"intent check: {problem[:100]}", verdict.tier, key=f"intent:{key}")
         return None
     if not afk:
-        return answer("deny", f"harness intent: {problem}")
+        return {"additionalContext": f"harness intent: {problem}"}  # a reminder, the call runs
     ledger.park(ctx, f"May I do this? {verdict.target}", verdict.target, key)
     hint = "To settle intent without the user, spawn the intent-clarifier agent with the user's words."
     if h.table("afk", cwd)["clarify_tier"] == "frontier" and scope.get("afk", {}).get("frontier"):
@@ -204,12 +179,13 @@ def refuse(ctx: ledger.Ctx, data: dict, verdict, stop: str, afk: bool, key: str)
     return answer("ask", reason)
 
 
-def risk_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict, checking: bool = False) -> dict | None:
+def risk_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict) -> dict | None:
     cwd, agent = data.get("cwd"), data.get("agent_id")
     scope = ctx.scope
     rcfg, icfg = h.table("risk", cwd), h.table("intent", cwd)
     afk = ledger.afk_active(scope)
-    if not agent and h.table("ask", cwd)["enabled"] and ask.permission_dialog(tool, tool_input):
+    if not agent and h.table("ask", cwd)["enabled"] and ask.permission_dialog(tool, tool_input) \
+            and not ask.stopped(ask.turn(data.get("transcript_path"))[2]):
         return answer("deny", ask.CONTINUE)
     if tool == "AskUserQuestion" and afk and not agent:
         return answer("deny", f"harness AFK: the user is away. Record the question with {rotation.ctl()} park "
@@ -231,7 +207,7 @@ def risk_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict, checking
     remember_created(ctx, verdict)
     if quiet:
         return None
-    if contracted and not agent and not checking and not verdict.free:
+    if contracted and not agent and not verdict.free:
         if bypass:  # permissions are off: note drift, deny nothing
             env = risk.Env(cwd=Path(cwd or "."), home=Path(ctx.session.get("home") or cwd or "."),
                            contract={"paths": (scope.get("contract") or {}).get("paths", [])})
@@ -264,7 +240,7 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict | None:
     if carries_phrase(tool, tool_input):
         return answer("deny", "harness: only the user types the AFK, rotate, intent and bypass phrases. Remove the "
                               "phrase, or ask the user to type it in their own session.")
-    context, found, verifying = "", None, False
+    context, found = "", None
     if not data.get("agent_id"):
         ctx.session["cwd"] = data.get("cwd")
         ctx.session["transcript"] = data.get("transcript_path")
@@ -272,14 +248,11 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict | None:
         if rotation.enabled(ctx, data.get("cwd")):
             found, context, settled = rotation_gate(ctx, data, tool, tool_input, cfg)
             if settled:
-                return found
-        verifying = ctx.rot.get("stage") == "verifying"
-        if verifying:
-            found = verify_stage(ctx, data, tool, tool_input)
-    if not found:
-        found = risk_gate(ctx, data, tool, tool_input, checking=verifying)
+                return {**(found or {}), "additionalContext": context} if context else found
+    found = risk_gate(ctx, data, tool, tool_input)
     if context:
-        found = {**(found or {}), "additionalContext": context}
+        notes = [context, (found or {}).get("additionalContext")]
+        found = {**(found or {}), "additionalContext": "\n".join(n for n in notes if n)}
     return found
 
 

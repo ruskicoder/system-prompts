@@ -49,6 +49,12 @@ class AskDialog(Gov):
         self.assertEqual({}, self.stop(order, said("Stopped. Shall I go on later?"),
                                        reply="Stopped. Shall I go on later?"))
 
+    def test_an_offer_after_an_interrupt_passes(self):
+        cut = {"type": "user", "message": {"content": "[Request interrupted by user for tool use]"}}
+        offer = "Stopped. Shall I go on?"
+        self.assertEqual({}, self.stop(cut, said(offer), reply=offer))
+        self.assertIsNone(self.decision(self.gate("mcp__ccd_turn__wrap_up", {"ask": "Should I go on?"})))
+
     def test_the_gate_refuses_a_leave_dialog(self):
         leave = {"questions": [{"question": "Shall I go on?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
         choice = {"questions": [{"question": "Which service?", "options": [{"label": "Small"}, {"label": "Big"}]}]}

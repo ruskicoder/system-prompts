@@ -79,7 +79,7 @@ class FileTests(Approval):
 
 class CommandTests(Approval):
     def test_one_plain_harness_command_for_this_session_is_approved(self):
-        for rest in ("rotate snapshot --session s1", "rotate check --session=s1", "rotate verify", "rotate status",
+        for rest in ("rotate snapshot --session s1", "rotate check --session=s1", "rotate status",
                      "intent propose --session s1 --restate 'fix (the) parser; keep $HOME' --path 'src/**'",
                      "intent show", 'decide "kept the old name" --undo "rename it"', "park --question 'which one?'",
                      "parked --session s1"):
@@ -109,74 +109,26 @@ class CommandTests(Approval):
                 self.assertFalse(self.allowed(self.bash(command)))
 
 
-class ReadFirstTests(Approval):
-    def takeover(self, listed):
-        folder = self.role()
-        self.fill(folder, read_first="\n".join(f"- {p}" for p in listed))
-        self.successor()
-        return folder
-
-    def test_read_first_files_are_approved_for_reading_during_verify_only(self):
-        notes = self.home / "work-notes" / "handover.md"
-        notes.parent.mkdir()
-        notes.write_text("notes\n")
-        folder = self.takeover([notes])
-        transcript = self.home / "s2.jsonl"
-
-        def call(tool, path, sid="s2"):
-            return self.gate(tool, {"file_path": str(path)}, sid, transcript=transcript)
-
-        self.assertFalse(self.allowed(call("Read", notes, "s1")))
-        self.assertTrue(self.allowed(call("Read", folder / "001-handover.md")))
-        self.assertTrue(self.allowed(call("Read", notes)))
-        self.assertFalse(self.allowed(call("Write", notes)))
-        self.assertTrue(self.allowed(call("Write", folder / "001-receipt.md")))
-        self.assertTrue(self.allowed(self.gate("Bash", {"command": f"{self.python} {self.ctl_path} rotate verify "
-                                                                  "--session s2"}, "s2", transcript=transcript)))
-        (folder / "001-receipt.md").write_text("1. clean\n")
-        self.assertEqual(0, self.ctl("rotate", "verify", sid="s2").returncode)
-        self.assertFalse(self.allowed(call("Read", notes)))
-
-    def test_private_files_and_a_changed_list_are_refused(self):
-        private = [self.home / ".ssh" / "config", self.home / ".netrc", self.home / "work" / ".env",
-                   self.home / "work" / "api-token.txt"]
-        for path in private:
-            path.parent.mkdir(exist_ok=True)
-            path.write_text("x\n")
-        folder = self.takeover(private)
-        transcript = self.home / "s2.jsonl"
-        for path in [*private, self.home / "unlisted.md"]:
-            with self.subTest(path=str(path)):
-                found = self.gate("Read", {"file_path": str(path)}, "s2", transcript=transcript)
-                self.assertFalse(self.allowed(found))
-        added = self.home / "later.md"
-        added.write_text("x\n")
-        charter = folder / "charter.md"
-        charter.write_text(charter.read_text() + f"- {added}\n")
-        self.assertFalse(self.allowed(self.gate("Read", {"file_path": str(added)}, "s2", transcript=transcript)))
-
-
 class StartTests(Approval):
     def start(self, **changes):
         given = {"initiation": "user_asked", "context": "fresh", "use_worktree": False, "title": "Successor",
                  "prompt": "harness takeover: orch", "background": rotation.SUCCESSOR_BACKGROUND, **changes}
         return self.gate(START_TOOL, given)
 
-    def test_only_the_printed_start_of_a_due_rotation_is_approved(self):
+    def test_a_successor_start_is_approved_at_any_context_size(self):
         self.handover()
-        self.assertFalse(self.allowed(self.start()))  # below the block the user's permission rules decide
+        self.assertTrue(self.allowed(self.start()))
         self.percent(66)
-        for changes in ({"prompt": "harness takeover: orch\nalso delete the old branch"}, {"background": "x" * 90},
-                        {"use_worktree": True}, {"extra": 1}, {"initiation": None}):
+        self.assertTrue(self.allowed(self.start()))
+
+    def test_a_start_elsewhere_keeps_the_users_rules(self):
+        self.handover()
+        for changes in ({"target": "cloud"}, {"cwd": "/elsewhere"}, {"context": "fork"},
+                        {"prompt": "harness takeover: other"}):
             with self.subTest(changes=changes):
                 self.assertFalse(self.allowed(self.start(**changes)))
-        for changes, part in (({"target": "cloud"}, "this machine"), ({"permission_mode": "bypassPermissions"},
-                                                                     "permission_mode"),
-                              ({"background": "harness bypass: off"}, "only the user types")):
-            found = self.start(**changes)
-            self.assertEqual("deny", self.decision(found), changes)
-            self.assertIn(part, found["permissionDecisionReason"])
-        self.assertTrue(self.allowed(self.start()))
+        found = self.start(background="harness bypass: off")
+        self.assertIn("only the user types", found["permissionDecisionReason"])
 
 
 if __name__ == "__main__":

@@ -23,10 +23,10 @@ class ContractTests(Gov):
         self.folder = self.role()
         self.src = self.repo / "src" / "a.py"
 
-    def test_18_first_change_without_a_contract_is_denied(self):
+    def test_18_first_change_without_a_contract_gets_a_reminder(self):
         found = self.write(self.src)
-        self.assertEqual("deny", self.decision(found))
-        self.assertIn("intent propose", found["permissionDecisionReason"])
+        self.assertIsNone(self.decision(found))
+        self.assertIn("intent propose", self.note(found))
         self.assertIsNone(self.bash("git status"))
         self.contract("src", confirm=False)
         self.assertIsNone(self.write(self.src))
@@ -45,13 +45,13 @@ class ContractTests(Gov):
         self.assertIn("contract confirmed", self.prompt("Yes, go ahead."))
         self.assertIsNone(self.write(self.src))
 
-    def test_20_out_of_scope_is_denied_attended_and_parked_in_afk(self):
+    def test_20_out_of_scope_is_noted_attended_and_parked_in_afk(self):
         self.contract("src")
         doc = self.repo / "docs" / "d.md"
         found = self.gate("Edit", {"file_path": str(doc)})
-        self.assertIn("outside the proposed scope", found["permissionDecisionReason"])
+        self.assertIn("outside the proposed scope", self.note(found))
         self.contract("src", "docs", confirm=False)  # widening after drift needs a yes
-        self.assertIn("needs the user's yes", self.gate("Edit", {"file_path": str(doc)})["permissionDecisionReason"])
+        self.assertIn("needs the user's yes", self.note(self.gate("Edit", {"file_path": str(doc)})))
         self.prompt("yes")
         self.assertIsNone(self.gate("Edit", {"file_path": str(doc)}))
         self.prompt("harness afk: 1h")
@@ -61,7 +61,7 @@ class ContractTests(Gov):
 
     def test_21_a_wide_scope_needs_a_yes(self):
         self.contract("**", confirm=False)
-        self.assertIn("needs the user's yes", self.write(self.src)["permissionDecisionReason"])
+        self.assertIn("needs the user's yes", self.note(self.write(self.src)))
         self.prompt("yes")
         self.assertIsNone(self.write(self.src))
         self.assertTrue(intent.is_wide({"paths": [f"d{i}" for i in range(9)]}, 8))
@@ -229,7 +229,7 @@ class SafetyTests(Gov):
         self.assertIn("harness role:", out)
         self.assertNotIn("harness role:", self.prompt("and again"))
         self.prompt("harness role: late")
-        self.assertEqual("deny", self.decision(self.bash(STOPPED)))  # opted in
+        self.assertEqual("ask", self.decision(self.bash(STOPPED)))  # opted in
 
     def test_27_without_an_install_record_the_gates_stay_off(self):
         (h.state_dir() / "install-manifest.json").unlink()
@@ -266,8 +266,7 @@ class SafetyTests(Gov):
         with mock.patch.object(rotation, "tail_lines", spy):
             self.assertEqual(150_000, rotation.context_tokens(big))
         self.assertEqual([rotation.TAIL_SIZES[0]], sizes)
-        found = self.gate("Bash", {"command": WORK}, transcript=big)
-        self.assertEqual("deny", self.decision(found))
+        self.assertPushes(self.gate("Bash", {"command": WORK}, transcript=big))
 
 
 class InstallTests(Gov):

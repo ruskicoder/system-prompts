@@ -6,12 +6,14 @@ refuses model edits of these files.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import time
 from pathlib import Path
 
 import harness_lib as h
+import successor
 
 STATE_FILE = "state.json"
 TABLE_ROWS = 15
@@ -37,6 +39,9 @@ class Ctx:
         self.ldir = Path(folder) if folder else None
         self.lineage = (h.read_json(self.ldir / STATE_FILE, {}) or {}) if self.ldir else None
         self._saved = self._snapshot()
+        if sid:
+            with contextlib.suppress(Exception):  # a hook never fails on the app's records
+                successor.inherit(self)
 
     def _snapshot(self):
         return json.dumps([self.session, self.lineage], sort_keys=True, default=str)

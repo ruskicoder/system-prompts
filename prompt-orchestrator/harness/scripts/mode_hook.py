@@ -28,6 +28,12 @@ ROLE_RE = re.compile(r"harness role:[ \t]*([^\n]{1,80})", re.I)
 ROTATE_RE = re.compile(r"harness rotate:[ \t]*(now|defer|off|upper|normal)\b", re.I)
 UPPER_RE = re.compile(r"\b(?:work|working|run|running|go|going|keep going|continue)\b[^.\n]{0,40}?\bupper limit\b", re.I)
 AFK_RE = re.compile(r"harness afk:[ \t]*([^\n]*)", re.I)
+# A plain order in a short message: "rotate", "auto rotate session", "please rotate the orchestrator".
+PLAIN_ROTATE_RE = re.compile(r"\A\W*(?:(?:ok(?:ay)?|yes|please|now)\W+)*(?:auto[- ]?)?rotate(?=\s*(?:[.!,]|\Z)|"
+                             r"\s+(?:now|session|the session|the orchestrator|yourself)\b)|"
+                             r"\brotate\s+(?:the\s+|this\s+)?(?:session|orchestrator|yourself)\b|"
+                             r"\A.{0,30}\brotate[.!]*\Z", re.I)
+PLAIN_ROTATE_MAX = 160
 INTENT_OFF_RE = re.compile(r"harness intent:[ \t]*off\b", re.I)
 BYPASS_RE = re.compile(r"harness bypass:[ \t]*(off|on)\b", re.I)
 PHRASE_RE = re.compile(r"harness (?:role|takeover|rotate|afk|intent|bypass|profile):[^\n]*", re.I)
@@ -35,7 +41,7 @@ PHRASE_RE = re.compile(r"harness (?:role|takeover|rotate|afk|intent|bypass|profi
 UNTRUSTED_RE = re.compile(r"```.*?```|^[ \t]*>.*?$|<(cross-session-message|task-notification|system-reminder|"
                           r"teammate-message)\b[^>]*>.*?</\1>", re.S | re.M)
 TAKEOVER_RE = re.compile(r"(?m)^[ \t]*harness takeover:[ \t]*([a-z0-9][a-z0-9-]*)[ \t]*$")
-TAKEOVER_PROMPT_MAX = 2000
+TAKEOVER_PROMPT_MAX = 4000
 
 
 def plan_hint(profile: dict, source: str, quota: dict) -> str:
@@ -102,20 +108,25 @@ def set_upper(ctx: ledger.Ctx, on: bool, cfg: dict) -> str:
     return rotation.upper_line(cfg) if on else "[harness rotation: upper mode off.]"
 
 
+def rotate_now(ctx: ledger.Ctx) -> None:
+    """The user's order. A second order after a start rotates again."""
+    ctx.rot.update(now=True, off=False)
+    for key in ("yielded", "handed_over", "start_id", "noted", "pushed"):
+        ctx.rot.pop(key, None)
+    if ctx.ldir:
+        ctx.lineage["holder"] = ctx.sid
+
+
 def rotation_phrases(ctx: ledger.Ctx, words: str, cfg: dict) -> list[str]:
     out = []
     for command in (m.lower() for m in ROTATE_RE.findall(words)):
         if command in ("upper", "normal"):
             out.append(set_upper(ctx, command == "upper", cfg))
         elif command == "now":
-            ctx.rot.update(now=True)
-            ctx.rot.pop("yielded", None)
+            rotate_now(ctx)
         elif command == "off":
             ctx.rot.update(off=True, now=False)
-            if ctx.ldir and ctx.lineage.get("holder") == ctx.sid:  # no successor claimed: take the work back
-                for key in ("handed_over", "start_id", "yielded"):
-                    ctx.rot.pop(key, None)
-            out.append(f"[harness rotation: off for this session. The {rotation.CEILING_PCT} percent limit stays.]")
+            out.append(f"[harness rotation: off for this session until {rotation.CEILING_PCT} percent.]")
         else:
             used = ctx.rot.get("defers", 0)
             if used < cfg["max_defers"]:
@@ -125,6 +136,10 @@ def rotation_phrases(ctx: ledger.Ctx, words: str, cfg: dict) -> list[str]:
                            f"{rotation.CEILING_PCT} percent.]")
             else:
                 out.append("[harness rotation: no defers left.]")
+    plain = PLAIN_ROTATE_RE.search(words) if len(words) <= PLAIN_ROTATE_MAX else None
+    if plain and not ROTATE_RE.search(words) \
+            and not h.NEGATION_RE.search(words[max(0, plain.start() - 40):plain.end()].lower()):
+        rotate_now(ctx)
     natural = UPPER_RE.search(words)
     if natural and not ROTATE_RE.search(words) and not ctx.scope.get("upper") \
             and not h.NEGATION_RE.search(words[max(0, natural.start() - 40):natural.start()].lower()):
@@ -172,10 +187,9 @@ def replay(ctx: ledger.Ctx) -> str:
 
 
 def takeover_id(prompt: str) -> str:
-    if len(prompt) > TAKEOVER_PROMPT_MAX:
-        return ""
     match = TAKEOVER_RE.search(UNTRUSTED_RE.sub(" ", prompt))
-    return match.group(1) if match else ""
+    # A successor brief can be long, so the line counts when the line stands near the start.
+    return match.group(1) if match and match.start() <= TAKEOVER_PROMPT_MAX else ""
 
 
 def user_reply(ctx: ledger.Ctx, words: str, cwd) -> list[str]:
@@ -240,7 +254,7 @@ def governance_prompt(ctx: ledger.Ctx, data: dict, prompt: str) -> list[str]:
         ctx.scope["bypass"] = choice.group(1).lower()
         out.append(f"[harness: gates '{ctx.scope['bypass']}' for this session and its successors. The stop list stays.]")
     if rotation.enabled(ctx, cwd):
-        out += rotation_phrases(ctx, words, cfg)
+        out += rotation_phrases(ctx, UNTRUSTED_RE.sub(" ", words).strip(), cfg)
     out.append(afk_phrase(ctx, words, cwd))
     if INTENT_OFF_RE.search(words):
         ctx.scope["intent_off"] = True
@@ -250,7 +264,12 @@ def governance_prompt(ctx: ledger.Ctx, data: dict, prompt: str) -> list[str]:
     out.append(replay(ctx))
     if rotation.enabled(ctx, cwd):
         st = rotation.state(ctx, data, cfg)
-        if rotation.handed_over(ctx) or st["blocked"]:
+        if rotation.handed_over(ctx):
+            if not ctx.rot.get("noted"):
+                ctx.rot["noted"] = True
+                out.append("[harness rotation: a successor holds this work. This chat stays open and unrestricted.]")
+        elif st["blocked"]:
+            ctx.rot["pushed"] = st["pct"] or 0
             out.append(f"[{rotation.blocked_reason(ctx, st)}]")
         else:
             out.append(rotation.warn_line(ctx, st))
@@ -270,6 +289,7 @@ def governance_start(ctx: ledger.Ctx, data: dict) -> list[str]:
     if source == "compact" and ctx.ldir:
         ctx.rot.pop("warned", None)
         ctx.rot.pop("yielded", None)
+        ctx.rot.pop("pushed", None)
         return [rotation.injection(ctx)]
     return []
 
