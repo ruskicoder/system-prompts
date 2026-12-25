@@ -6,6 +6,8 @@ state. Every hook imports this module from the same directory, so the installed 
 """
 from __future__ import annotations
 
+import contextlib
+import datetime as dt
 import json
 import os
 import re
@@ -30,6 +32,18 @@ PROFILE_OVERRIDE_RE = re.compile(r"harness profile:\s*([a-z0-9][a-z0-9-]*)", re.
 DEFAULT_MODES = {"surplus_pace": -15, "conserve_pace": 10, "conserve_five_hour": 75,
                  "critical": 90, "fable_warn": 80, "stale_minutes": 15}
 DEFAULT_FANOUT = {"surplus": 6, "normal": 4, "conserve": 2, "critical": 0}
+# Governance tables. The user config overrides these defaults and a repo `.harness.toml` overrides both.
+GOVERNANCE = {
+    "rotation": {"enabled": True, "warn_pcts": [55, 60], "block_pct": 65, "upper_warn_pcts": [65, 70],
+                 "upper_block_pct": 75, "budget_tokens": 0, "block_sessions": "all", "defer_pct": 5,
+                 "max_defers": 2, "handover_tools": ["ToolSearch", "mcp__ccd_session__start_session"],
+                 "takeover_gate_tools": ["mcp__ccd_session__start_session"], "dir": ""},
+    "risk": {"mode": "enforce", "unknown_bash_tier": 2, "rules": []},
+    "intent": {"mode": "enforce", "max_scope_entries": 8, "affirmatives": []},
+    "afk": {"max_hours": 12, "clarify_tier": "lead", "clarify_frontier": False, "clarify_max_runs": 3},
+}
+USER_ONLY_KEYS = {"afk": ("clarify_frontier",)}  # a repo must not switch on frontier spend
+KILL_SWITCH = "PO_HARNESS_GATES"
 
 
 # ---------------------------------------------------------------- paths
@@ -43,6 +57,16 @@ def _base(env_var: str, win_var: str, fallback: str) -> Path:
         return Path(os.environ.get(win_var) or Path.home() / "AppData" / "Local") / "prompt-orchestrator" / (
             "" if win_var == "APPDATA" else env_var.split("_")[1].lower())
     return Path(os.environ.get(env_var) or Path.home() / fallback) / "prompt-orchestrator"
+
+
+def data_home() -> Path:
+    """Where the installed harness lives: the folder the hooks run from."""
+    root = os.environ.get("PO_HARNESS_HOME")
+    if root:
+        return Path(root) / "data" / "harness"
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "prompt-orchestrator" / "harness"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "prompt-orchestrator" / "harness"
 
 
 def config_dir() -> Path:
@@ -354,3 +378,128 @@ def hook_safe(main) -> None:
         print(f"{MARKER}: {type(exc).__name__}: {exc}", file=sys.stderr)
         code = 0
     sys.exit(code or 0)
+
+
+# ---------------------------------------------------------------- governance config
+
+def gates_off() -> bool:
+    return os.environ.get(KILL_SWITCH, "").strip().lower() in ("off", "0", "false")
+
+
+def _same_kind(value, default) -> bool:
+    if isinstance(default, bool) or isinstance(value, bool):
+        return isinstance(default, bool) and isinstance(value, bool)
+    if isinstance(default, (int, float)):
+        return isinstance(value, (int, float))
+    return isinstance(value, type(default))
+
+
+def table(name: str, cwd=None) -> dict:
+    """One governance table. A value of the wrong type keeps the default."""
+    merged = dict(GOVERNANCE[name])
+    repo, _ = find_repo_config(cwd)
+    for layer, is_repo in ((user_config().get(name), False), (repo.get(name), True)):
+        if not isinstance(layer, dict):
+            continue
+        for key, value in layer.items():
+            if key in merged and _same_kind(value, merged[key]) and not (is_repo and key in USER_ONLY_KEYS.get(name, ())):
+                merged[key] = value
+    return merged
+
+
+# ---------------------------------------------------------------- locks, git roots, globs
+
+def safe_name(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", text or "unknown")[:100]
+
+
+@contextlib.contextmanager
+def lock(name: str, timeout: float = 3.0, stale: float = 15.0):
+    """Serialise parallel hooks. After `timeout` the caller goes on unlocked (hooks fail open)."""
+    path = state_dir() / "locks" / f"{safe_name(name)}.lock"
+    handle = None
+    deadline = time.time() + timeout
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        while handle is None and time.time() < deadline:
+            try:
+                handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                with contextlib.suppress(OSError):
+                    if time.time() - path.stat().st_mtime > stale:
+                        path.unlink()
+                time.sleep(0.02)
+    except OSError:
+        pass
+    try:
+        yield
+    finally:
+        if handle is not None:
+            os.close(handle)
+            with contextlib.suppress(OSError):
+                path.unlink()
+
+
+def git_root(path) -> Path | None:
+    """Nearest folder upward that holds `.git` (a folder, or a file in a linked worktree)."""
+    here = Path(path)
+    for folder in (here, *here.parents):
+        if (folder / ".git").exists():
+            return folder
+    return None
+
+
+def glob_regex(pattern: str) -> re.Pattern:
+    out, i = [], 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        else:
+            out.append({"*": "[^/]*", "?": "[^/]"}.get(pattern[i]) or re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(out) + r"\Z")
+
+
+def matches_any(path: str, patterns) -> bool:
+    return any(glob_regex(pattern).match(path) for pattern in patterns)
+
+
+# ---------------------------------------------------------------- grace for sessions older than the gates
+
+def gates_installed_at() -> float | None:
+    value = (read_json(state_dir() / "install-manifest.json", {}) or {}).get("gates_installed_at")
+    return float(value) if isinstance(value, (int, float)) else None
+
+
+def transcript_started(path) -> float | None:
+    """First timestamp in a transcript, read from a bounded head."""
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(262144).decode("utf-8", "replace")
+    except (OSError, TypeError):
+        return None
+    match = re.search(r'"timestamp"\s*:\s*"([^"]+)"', head)
+    if not match:
+        return None
+    try:
+        return dt.datetime.fromisoformat(match.group(1).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def grace(session: dict, transcript) -> bool:
+    """True when the new gates stay off: the session is older than the install, or its age is unknown."""
+    if "grace" in session:
+        return bool(session["grace"])
+    installed = gates_installed_at()
+    if installed is None:
+        return True
+    started = transcript_started(transcript)
+    if started is None:
+        return True  # not cached: the next event reads a written transcript
+    session["grace"] = started < installed
+    return session["grace"]

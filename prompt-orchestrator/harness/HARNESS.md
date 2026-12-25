@@ -3,6 +3,7 @@
 This overlay is installed on top of the core orchestrator (`AGENTS.md`). While it is loaded it
 **supersedes core sections E (Power Mode Engine), F (Token Budget & Resource Manager) and
 M (Subagent Dispatch & Specialized Catalog)**. Every other core section still applies.
+When a governance gate (blast radius, intent, rotation, AFK) speaks, follow the message and the `governance` skill.
 
 ## 1. Tiers and the plan profile
 

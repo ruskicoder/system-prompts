@@ -29,18 +29,13 @@ TOOLS = ("claude", "codex", "opencode", "cursor", "copilot", "gemini", "antigrav
 BLOCK_START = f"<!-- {h.MARKER}:start -->"
 BLOCK_END = f"<!-- {h.MARKER}:end -->"
 HOOK_TAG = "harness:"
+ENTRY_POINTS = ("mode_hook.py", "fable_gate.py", "verify_gate.py", "gate.py", "audit_gate.py", "statusline.py")
 LEGACY_KIRO = Path.home() / ".claude" / "rules" / "instructions.instructions.md"
 
 
 # ---------------------------------------------------------------- locations
 
-def data_home() -> Path:
-    root = os.environ.get("PO_HARNESS_HOME")
-    if root:
-        return Path(root) / "data" / "harness"
-    if os.name == "nt":
-        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "prompt-orchestrator" / "harness"
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "prompt-orchestrator" / "harness"
+data_home = h.data_home
 
 
 def manifest_path() -> Path:
@@ -165,24 +160,41 @@ def install_skill(rec: Recorder, dest_skills: Path) -> None:
         write_marked(rec, dest_skills / skill.stem / "SKILL.md", text)
 
 
+def swap_staged(staging: Path, home: Path, files: list[Path]) -> None:
+    """Move staged files in one atomic rename each, libraries first and hook entry points last.
+
+    A folder swap would leave a moment with no script at the hook's path, and Python then exits 2,
+    which Claude Code reads as a block. A file that is replaced in place is never missing.
+    """
+    for rel in sorted(files, key=lambda f: (f.name in ENTRY_POINTS, f.as_posix())):
+        (home / rel).parent.mkdir(parents=True, exist_ok=True)
+        os.replace(staging / rel, home / rel)
+    shutil.rmtree(staging, ignore_errors=True)
+
+
 def install_home(rec: Recorder) -> None:
     """Copy scripts, profiles, agents and skills to the harness home the hooks run from."""
     home = data_home()
     if SRC.resolve() == home.resolve():
         return
+    staging = home.with_name(home.name + ".staging")
+    shutil.rmtree(staging, ignore_errors=True)
+    staged = []
     for folder in ("scripts", "profiles", "agents", "skills"):
-        target = home / folder
-        target.mkdir(parents=True, exist_ok=True)
+        (staging / folder).mkdir(parents=True, exist_ok=True)
         for src in (SRC / folder).glob("*"):
             if src.is_file() and not src.name.startswith("test_") and src.suffix in (".py", ".toml", ".md"):
-                dest = target / src.name
+                dest = home / folder / src.name
                 # Keep a codex-plus profile that discovery already filled on this machine.
                 if folder == "profiles" and dest.exists() and src.name == "codex-plus.toml" \
                         and "available = [\"" in dest.read_text(encoding="utf-8"):
                     continue
-                shutil.copy2(src, dest)
+                shutil.copy2(src, staging / folder / src.name)
+                staged.append(Path(folder) / src.name)
     for name in ("critical.toml", "HARNESS.md"):
-        shutil.copy2(SRC / name, home / name)
+        shutil.copy2(SRC / name, staging / name)
+        staged.append(Path(name))
+    swap_staged(staging, home, staged)
     for stale in (home / "canary.toml", home / "scripts" / "canary_gate.py"):  # canary removed in 1.7.1
         stale.unlink(missing_ok=True)
     rec.manifest["harness_home"] = str(home)
@@ -209,6 +221,7 @@ def overlay_text() -> str:
 # ---------------------------------------------------------------- JSON settings merges
 
 def merge_hooks(settings: dict, entries: dict) -> None:
+    """Replace the harness hooks with `entries`: event -> list of (matcher, command, timeout, label)."""
     hooks = settings.setdefault("hooks", {})
     for event, groups in list(hooks.items()):
         kept = []
@@ -221,12 +234,13 @@ def merge_hooks(settings: dict, entries: dict) -> None:
             hooks[event] = kept
         else:
             del hooks[event]
-    for event, (matcher, command, timeout, label) in entries.items():
-        group = {"hooks": [{"type": "command", "command": command, "timeout": timeout,
-                            "statusMessage": f"{HOOK_TAG} {label}"}]}
-        if matcher:
-            group["matcher"] = matcher
-        hooks.setdefault(event, []).append(group)
+    for event, groups in entries.items():
+        for matcher, command, timeout, label in groups:
+            group = {"hooks": [{"type": "command", "command": command, "timeout": timeout,
+                                "statusMessage": f"{HOOK_TAG} {label}"}]}
+            if matcher:
+                group["matcher"] = matcher
+            hooks.setdefault(event, []).append(group)
 
 
 def strip_hooks(settings: dict) -> None:
@@ -263,6 +277,11 @@ def install_claude(rec: Recorder, args) -> None:
     rec.notes.append(f"claude: {n} agents ({profile}), autosetup skill, HARNESS.md, {wf} workflows")
 
     state = rec.manifest.setdefault("claude_previous", {})
+    if not args.no_hooks:
+        # Sessions that started before this moment keep working without the new gates. Saved
+        # before the hooks are wired, so a gate never runs without it.
+        rec.manifest.setdefault("gates_installed_at", time.time())
+        rec.save()
 
     def edit(settings: dict) -> None:
         if not args.no_subagent_model:
@@ -282,12 +301,15 @@ def install_claude(rec: Recorder, args) -> None:
             state.setdefault("statusline", None)
             settings["statusLine"] = {"type": "command", "command": hook_cmd("statusline.py"), "padding": 0}
         if not args.no_hooks:
+            verify = (None, hook_cmd("verify_gate.py"), 900, "verify gate")
+            audit = (None, hook_cmd("audit_gate.py"), 10, "audit gate")
             merge_hooks(settings, {
-                "SessionStart": (None, hook_cmd("mode_hook.py", "start"), 10, "plan mode"),
-                "UserPromptSubmit": (None, hook_cmd("mode_hook.py", "prompt"), 10, "plan mode"),
-                "PreToolUse": ("Agent|Task", hook_cmd("fable_gate.py"), 10, "frontier gate"),
-                "Stop": (None, hook_cmd("verify_gate.py"), 900, "verify gate"),
-                "SubagentStop": (None, hook_cmd("verify_gate.py"), 900, "verify gate"),
+                "SessionStart": [(None, hook_cmd("mode_hook.py", "start"), 10, "plan mode")],
+                "UserPromptSubmit": [(None, hook_cmd("mode_hook.py", "prompt"), 10, "plan mode")],
+                "PreToolUse": [("Agent|Task", hook_cmd("fable_gate.py"), 10, "frontier gate"),
+                               (None, hook_cmd("gate.py"), 10, "governance gate")],
+                "Stop": [verify, audit],
+                "SubagentStop": [verify, audit],
             })
     edit_json(rec, root / "settings.json", edit)
 
@@ -314,8 +336,8 @@ def install_codex(rec: Recorder, args) -> None:
     if not args.no_hooks:
         def edit(settings: dict) -> None:
             merge_hooks(settings, {
-                "SessionStart": (None, hook_cmd("mode_hook.py", "start", "--provider", "codex"), 30, "plan mode"),
-                "Stop": (None, hook_cmd("verify_gate.py"), 900, "verify gate"),
+                "SessionStart": [(None, hook_cmd("mode_hook.py", "start", "--provider", "codex"), 30, "plan mode")],
+                "Stop": [(None, hook_cmd("verify_gate.py"), 900, "verify gate")],
             })
         edit_json(rec, root / "hooks.json", edit)
     rec.notes.append(f"codex: {n} agents ({profile}), overlay in AGENTS.md, hooks.json")
@@ -413,6 +435,7 @@ def uninstall_tool(tool: str) -> list[str]:
             notes.append(f"restored {path}")
     if tool == "claude":
         manifest.pop("claude_previous", None)
+        manifest.pop("gates_installed_at", None)
     if not manifest.get("tools"):
         home = Path(manifest.get("harness_home") or data_home())
         if home.is_dir() and (home / "scripts" / "harness_lib.py").exists() and home.resolve() != SRC.resolve():

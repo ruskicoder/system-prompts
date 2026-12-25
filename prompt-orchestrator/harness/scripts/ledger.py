@@ -1,0 +1,210 @@
+"""State the gates share: the session and lineage scope, the decision log, parked items, grants and AFK.
+
+The scope is the lineage state when the session belongs to one, else a table in the session state, so
+a successor inherits upper mode, grants, AFK and the contract. Hooks write this state. The gate
+refuses model edits of these files.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from pathlib import Path
+
+import harness_lib as h
+
+STATE_FILE = "state.json"
+TABLE_ROWS = 15
+GRANT_CLASSES = ("push", "merge", "deploy", "release", "message", "delete", "remote-exec", "spend")
+PROMPTS_KEPT = 20
+
+
+def slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")[:40].strip("-") or "session"
+
+
+def lineage_base(cwd=None) -> Path:
+    configured = h.table("rotation", cwd)["dir"]
+    return Path(configured).expanduser() if configured else h.state_dir() / "lineage"
+
+
+class Ctx:
+    """One hook invocation's view of a session."""
+
+    def __init__(self, sid: str):
+        self.sid = sid or "unknown"
+        self.session = h.load_session(self.sid)
+        folder = self.session.get("lineage_dir")
+        self.ldir = Path(folder) if folder else None
+        self.lineage = (h.read_json(self.ldir / STATE_FILE, {}) or {}) if self.ldir else None
+        self._saved = self._snapshot()
+
+    def _snapshot(self):
+        return json.dumps([self.session, self.lineage], sort_keys=True, default=str)
+
+    @property
+    def scope(self) -> dict:
+        return self.lineage if self.ldir else self.session.setdefault("scope", {})
+
+    @property
+    def rot(self) -> dict:
+        return self.session.setdefault("rot", {})
+
+    def folder(self) -> Path:
+        return self.ldir or h.state_dir() / "logs" / h.safe_name(self.sid)
+
+    def save(self) -> None:
+        if self._snapshot() == self._saved:
+            return
+        h.save_session(self.sid, self.session)
+        if self.ldir:
+            h.write_json(self.ldir / STATE_FILE, self.lineage)
+        self._saved = self._snapshot()
+
+    def join(self, folder: Path, state: dict) -> None:
+        """Move this session into a lineage and carry its own scope and logs along."""
+        own = self.session.pop("scope", {})
+        old_logs = self.folder()
+        self.ldir, self.lineage = folder, state
+        for key, value in own.items():
+            self.lineage.setdefault(key, value)
+        self.session["lineage"] = state["id"]
+        self.session["lineage_dir"] = str(folder)
+        for name in ("decisions.jsonl", "parked.jsonl"):
+            rows = read_rows(old_logs / name)
+            if rows:
+                write_rows(folder / name, read_rows(folder / name) + rows)
+                (old_logs / name).unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------- JSON lines
+
+def read_rows(path: Path) -> list[dict]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    rows = []
+    for line in text.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def write_rows(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    tmp.replace(path)
+
+
+# ---------------------------------------------------------------- decision log
+
+def add_decision(ctx: Ctx, decision: str, tier: int, *, factors=None, undo: str = "", source: str = "gate",
+                 key: str | None = None, agent: str | None = None) -> dict:
+    """Append one row, or count up the unreported row that has the same key."""
+    path = ctx.folder() / "decisions.jsonl"
+    rows = read_rows(path)
+    for row in rows:
+        if key and row.get("key") == key and not row.get("reported") and row.get("agent") == agent:
+            row["count"] = row.get("count", 1) + 1
+            row["ts"] = time.time()
+            break
+    else:
+        row = {"id": f"D-{len(rows) + 1}", "ts": time.time(), "session": ctx.sid, "agent": agent, "source": source,
+               "decision": decision, "tier": tier, "factors": factors or {}, "undo": undo, "key": key,
+               "count": 1, "reported": False}
+        rows.append(row)
+    write_rows(path, rows)
+    return row
+
+
+def decisions(ctx: Ctx) -> list[dict]:
+    return read_rows(ctx.folder() / "decisions.jsonl")
+
+
+def mark_reported(ctx: Ctx, ids) -> None:
+    path = ctx.folder() / "decisions.jsonl"
+    rows = read_rows(path)
+    for row in rows:
+        if row.get("id") in ids:
+            row["reported"] = True
+    write_rows(path, rows)
+
+
+def cell(text) -> str:
+    return " ".join(str(text).split()).replace("|", "\\|")[:140] or "none"
+
+
+def decision_table(rows: list[dict], path: Path) -> str:
+    lines = ["| id | decision | tier | undo |", "|---|---|---|---|"]
+    for row in rows[:TABLE_ROWS]:
+        count = f" (x{row['count']})" if row.get("count", 1) > 1 else ""
+        agent = f"[agent {row['agent'][:8]}] " if row.get("agent") else ""
+        lines.append(f"| {row['id']} | {cell(agent + row['decision'])}{count} | T{row['tier']} | {cell(row.get('undo'))} |")
+    if len(rows) > TABLE_ROWS:
+        lines.append(f"{len(rows) - TABLE_ROWS} more row(s) in {path}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- parked items
+
+def parked(ctx: Ctx) -> list[dict]:
+    return read_rows(ctx.folder() / "parked.jsonl")
+
+
+def park(ctx: Ctx, question: str, action: str = "", key: str | None = None) -> dict:
+    path = ctx.folder() / "parked.jsonl"
+    rows = read_rows(path)
+    for row in rows:
+        if key and row.get("key") == key and row.get("state") != "answered":
+            return row
+    row = {"id": f"P-{len(rows) + 1}", "ts": time.time(), "session": ctx.sid, "question": question,
+           "action": action, "key": key, "state": "parked", "reply": ""}
+    write_rows(path, rows + [row])
+    return row
+
+
+def answer_asked(ctx: Ctx, reply: str) -> tuple[dict | None, dict | None]:
+    """Stamp the user's words on the item in `asked` state and move on to the next parked one."""
+    path = ctx.folder() / "parked.jsonl"
+    rows = read_rows(path)
+    done = next((r for r in rows if r.get("state") == "asked"), None)
+    if not done:
+        return None, None
+    done.update(state="answered", reply=reply[:2000])
+    following = next((r for r in rows if r.get("state") == "parked"), None)
+    if following:
+        following["state"] = "asked"
+    write_rows(path, rows)
+    return done, following
+
+
+def ask_first_parked(ctx: Ctx) -> dict | None:
+    path = ctx.folder() / "parked.jsonl"
+    rows = read_rows(path)
+    first = next((r for r in rows if r.get("state") == "parked"), None)
+    if first:
+        first["state"] = "asked"
+        write_rows(path, rows)
+    return first
+
+
+# ---------------------------------------------------------------- grants and AFK
+
+def granted(scope: dict, now: float | None = None) -> set[str]:
+    now = now or time.time()
+    return {c for grant in scope.get("grants", []) if grant.get("until", 0) > now for c in grant.get("classes", [])}
+
+
+def afk_active(scope: dict, now: float | None = None) -> bool:
+    afk = scope.get("afk")
+    return bool(afk) and not afk.get("ended") and (now or time.time()) < afk.get("until", 0)
+
+
+def remember_prompt(scope: dict, words: str) -> None:
+    scope["prompts"] = (scope.get("prompts", []) + [words[:2000]])[-PROMPTS_KEPT:]
