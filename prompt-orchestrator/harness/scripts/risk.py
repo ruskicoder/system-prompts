@@ -11,11 +11,13 @@ from __future__ import annotations
 import glob
 import os
 import re
+import shlex
 import subprocess
 import tempfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+import catastrophe
 import harness_lib as h
 from risk_rules import (
     CONTROL_PATHS, CLAUDE_CONTROL, OWN_CTL, NO_UNDO, BACKUP_MAX, READ_VERBS, TEST_VERBS, TEST_SUBCOMMANDS,
@@ -24,6 +26,10 @@ from risk_rules import (
     HOOK_SCRIPT_RE, STATE_IMPORT_RE, FETCHED_SCRIPT_RE, GIT_READ, FORGE_READ, FORGE_DEPLOY, READ_TOOLS,
     INTERNAL_TOOLS, TIMER_TOOLS, READ_WORDS, CLASS_WORDS, BROWSER_SERVERS, DOCKER_READ,
     ASSIGNMENT_RE, VARIABLE_RE, MKTEMP_RE, DECLARING,
+    SSH_VALUE_FLAGS, SSH_LOCAL_FLAGS, SSH_DANGEROUS_OPTION_RE, EXEC_VALUE_FLAGS, KUBE_VALUE_FLAGS, DOCKER_VALUE_FLAGS,
+    LOCALHOST_RE, REMOTE_UNSAFE, REMOTE_NEVER, FORGE_VALUE_FLAGS, GIT_BRANCH_LISTING, GUEST_READS,
+    SED_WRITES_RE, STDIN_SHELL_RE, FAR_HEREDOC_RE, DOCKER_NOUNS, DOCKER_NOUN_READS, IP_CHANGES, TOOL_READS,
+    NOT_HELPABLE,
 )
 from shellparse import (HEREDOC_RE, has_flag, plain, split_segments, substitutions, tokenize,
                         without_values)
@@ -45,6 +51,8 @@ class Verdict:
     unknown: bool = False
     free: bool = False                           # own place: the intent gate never asks about it
     backup: list = field(default_factory=list)   # files the gate copies before the call overwrites them
+    note: str = ""                               # added to the decision row
+    catastrophe: str = ""                        # why the gate stops the call, in plain words
 
     @property
     def tier(self) -> int:
@@ -74,6 +82,9 @@ class Env:
     lineage_base: Path | None = None
     unknown_tier: int = 2
     rules: tuple = ()
+    remote: bool = False                         # classifying a command that runs elsewhere
+    stdin: str = ""                              # heredoc text a far shell reads
+    line: str = ""                               # the whole command, for SQL fed to a database client
 
 
 def make(rev=0, reach=0, out=0, data=0, scope=0, **kw) -> Verdict:
@@ -122,10 +133,20 @@ def combine(verdicts: list[Verdict]) -> Verdict:
         writes=[p for v in verdicts for p in v.writes],
         unknown=any(v.unknown for v in verdicts),
         free=any(v.free for v in verdicts) and all(v.free or v.readonly for v in verdicts),
+        catastrophe=next((v.catastrophe for v in verdicts if v.catastrophe), ""),
         backup=[p for v in verdicts for p in v.backup])
 
 
 # ---------------------------------------------------------------- paths
+
+OUTWARD = frozenset("push merge deploy release message remote-exec spend session".split())
+
+
+def notable(v: Verdict) -> bool:
+    """Whether an autonomous call is worth a row: it leaves the machine, or is hard to undo."""
+    return bool(v.classes & OUTWARD) or bool(v.critical) or "harness" in v.classes \
+        or v.factors["reversibility"] >= 2 or v.factors["data_loss"] >= 2
+
 
 def resolve(path: str, cwd: Path) -> Path:
     expanded = os.path.expandvars(os.path.expanduser(path))
@@ -139,25 +160,13 @@ def under(path: Path, folder) -> bool:
     return path == base or base in path.parents
 
 
-def common_dir(root: Path) -> Path:
-    """The repository a worktree belongs to, so its worktrees compare equal."""
-    dot = root / ".git"
-    if dot.is_file():
-        try:
-            gitdir = dot.read_text(encoding="utf-8").split("gitdir:", 1)[1].strip()
-        except (OSError, IndexError):
-            return dot
-        return Path(os.path.realpath(root / gitdir)).parent.parent
-    return Path(os.path.realpath(dot))
-
-
 def home_root(env: Env) -> Path:
     home = Path(os.path.realpath(env.home))
     return h.git_root(home) or home
 
 
 def same_repo(root: Path | None, env: Env) -> bool:
-    return bool(root) and common_dir(root) == common_dir(home_root(env))
+    return bool(root) and h.common_dir(root) == h.common_dir(home_root(env))
 
 
 def temp_dirs() -> list[str]:
@@ -170,7 +179,7 @@ def locate(path: Path, env: Env) -> tuple[str, Path | None]:
     claude = Path.home() / ".claude"
     if LINEAGE_FILES.match(path.name) and (under(path, env.lineage_dir) or under(path, env.lineage_base)):
         return "lineage", None
-    if any(under(path, p) for p in (h.data_home(), h.state_dir(), h.config_dir(), env.lineage_base)):
+    if any(under(path, p) for p in (h.data_home(), h.state_dir(), h.config_dir(), h.cache_dir(), env.lineage_base)):
         return "protected", None
     if under(path, claude):
         rel = path.relative_to(os.path.realpath(claude)).as_posix()
@@ -186,7 +195,7 @@ def locate(path: Path, env: Env) -> tuple[str, Path | None]:
         return "own", root
     if under(path, home_root(env)):
         return "own", root or home_root(env)
-    if any(under(path, tmp) for tmp in temp_dirs()):
+    if any(under(path, tmp) for tmp in temp_dirs()) or under(path, Path.home() / ".cache"):
         return "scratch", None
     return ("other-repo", root) if root else ("outside", None)
 
@@ -228,7 +237,7 @@ def ignored_verdict(v: Verdict, path: Path, rel: str, mode: str, mine: bool) -> 
     """A git-ignored file in the work: routine, never asked. An overwrite keeps a copy first."""
     v.writes, v.free, v.factors["scope"] = [], True, 0
     v.undo = f"delete {rel}"
-    if os.path.lexists(path) and not mine and path.is_file():
+    if os.path.lexists(path) and not mine and os.path.isfile(path):
         v.factors.update(reversibility=1, data_loss=1)
         v.undo = "edit the file back"
         if mode == "overwrite":
@@ -241,13 +250,40 @@ def ignored_verdict(v: Verdict, path: Path, rel: str, mode: str, mine: bool) -> 
     return v
 
 
+def keeps_copy(path: Path) -> bool:
+    """A plain file under the home folder or a data disk that a backup can bring back."""
+    home = Path(os.path.realpath(Path.home()))
+    if home in path.parents and any(part.startswith(".") for part in path.relative_to(home).parts):
+        return False
+    return (os.path.isfile(path) and os.path.getsize(path) <= BACKUP_MAX
+            and (home in path.parents or path.parts[1:2] in (("mnt",), ("srv",), ("data",))))
+
+
+def unresolved(raw: str, path: Path, mode: str) -> Verdict:
+    """A path with a variable this command gave no value: careful, and no claim about the scope."""
+    prefix = os.path.expanduser(raw).split("$", 1)[0]  # what the command itself spells out
+    scratch = any(prefix.startswith(tmp.rstrip("/") + "/") and len(prefix) > len(tmp.rstrip("/")) + 1
+                  for tmp in temp_dirs()) and ".." not in raw
+    if scratch:  # `/tmp/name.$$` stays in the temp folder whatever the suffix is
+        return make(data=1 if mode == "delete" else 0, target=f"{mode} {raw}", free=True)
+    if mode == "delete":
+        return command_verdict("local", {"delete"}, target=f"delete {raw} (unresolved variable)")
+    return make(rev=1, reach=1, target=f"{mode} {raw} (unresolved variable)", undo="check the target")
+
+
 def path_verdict(raw: str, env: Env, mode: str) -> Verdict:
     """mode is create, edit, overwrite or delete."""
+    device = "writes over a block device" if catastrophe.BLOCK_DEVICE_RE.match(raw) else ""
+    if env.remote:  # a path on the far side: any write there is enough to know
+        scratch = raw.startswith(("/tmp/", "/var/tmp/", "/dev/shm/"))
+        return make(rev=1 if scratch else 2, reach=1, target=f"{mode} {raw} on the far side", catastrophe=device)
+    if device:
+        return make(2, 1, 0, 2, 2, target=f"{mode} {raw}", catastrophe=device)
     path = resolve(raw, env.cwd)
-    if "$" in str(path):  # no value in this command: careful, and no claim about the scope
-        if mode == "delete":
-            return command_verdict("local", {"delete"}, target=f"delete {raw} (unresolved variable)")
-        return make(rev=1, reach=1, target=f"{mode} {raw} (unresolved variable)", undo="check the target")
+    if "$" in str(path):
+        return unresolved(raw, path, mode)
+    if mode == "delete" and os.path.isdir(path) and holds_control(path):
+        return command_verdict("local", {"delete", "harness"}, target=f"delete {path}")
     place, root = locate(path, env)
     exists = os.path.lexists(path)
     mine = str(path) in env.created
@@ -263,13 +299,18 @@ def path_verdict(raw: str, env: Env, mode: str) -> Verdict:
     rel = path.relative_to(root).as_posix() if root and under(path, root) else path.as_posix().lstrip("/")
     critical = rel if h.matches_any(rel, (*env.critical, *CONTROL_PATHS)) else ""
     v = make(target=target, critical=critical, writes=[str(path)])
+    if h.matches_any(rel, CONTROL_PATHS):
+        v.classes.add("harness")
     if place == "own":
-        if not delete and root and git(root, "check-ignore", "-q", "--", str(path)) is not None:
-            return ignored_verdict(v, path, rel, mode, mine)
+        if root and git(root, "check-ignore", "-q", "--", str(path)) is not None:
+            if not delete:
+                return ignored_verdict(v, path, rel, mode, mine)
+            v.factors["reversibility"], v.writes, v.undo = 1, [], "build or restore the ignored files"
+            return v
         v.factors["scope"] = 0 if env.contract is None or in_contract(path, env) else 1
         v.undo = f"git checkout -- {rel}" if exists else f"delete {rel}"
-    else:
-        v.factors.update(reach=1, scope=2 if place == "other-repo" else 1)
+    else:  # another repository, or no repository: next to the work, not another host or service
+        v.factors.update(reach=1, scope=1)
         v.undo = f"restore {path}" if exists else f"delete {path}"
     if not exists:
         v.factors["reversibility"] = 0 if place == "own" else 1
@@ -284,10 +325,14 @@ def path_verdict(raw: str, env: Env, mode: str) -> Verdict:
             v.classes.add("delete")
             v.undo = NO_UNDO
     elif place == "outside" and not mine:
-        v.factors.update(reversibility=2, data_loss=2)
-        v.classes.add("delete")
-        v.undo = NO_UNDO
-    elif not mine and path.is_file() and not tracked(path):
+        if keeps_copy(path):
+            v.factors.update(reversibility=1, data_loss=1)
+            v.backup = [str(path)]
+        else:
+            v.factors.update(reversibility=2, data_loss=2)
+            v.classes.add("delete")
+            v.undo = NO_UNDO
+    elif not mine and os.path.isfile(path) and not tracked(path):
         lost = 2 if mode == "overwrite" else 1
         v.factors.update(reversibility=lost, data_loss=lost)
         if lost == 2:
@@ -296,14 +341,25 @@ def path_verdict(raw: str, env: Env, mode: str) -> Verdict:
     return v
 
 
+# ---------------------------------------------------------------- command families
+
+def holds_control(path: Path) -> bool:
+    """Whether removing this folder takes harness config, state or hook settings with it."""
+    roots = (h.data_home(), h.state_dir(), h.config_dir(), Path.home() / ".claude")
+    if any(under(Path(os.path.realpath(root)), path) for root in roots):
+        return True
+    if any(under(path, tmp) for tmp in temp_dirs()):
+        return False  # a scratch clone or a test home
+    return path.name == ".claude" or any(os.path.isfile(path / name) for name in
+                                         (".claude/settings.json", ".claude/settings.local.json"))
+
+
 def expand(raw: str, env: Env) -> list[str]:
     if not any(c in raw for c in "*?["):
         return [raw]
     full = raw if os.path.isabs(os.path.expanduser(raw)) else os.path.join(env.cwd, raw)
     return glob.glob(os.path.expanduser(full)) or [raw]
 
-
-# ---------------------------------------------------------------- command families
 
 def delete_verdict(args: list[str], env: Env) -> Verdict:
     out = []
@@ -315,8 +371,11 @@ def delete_verdict(args: list[str], env: Env) -> Verdict:
             path = resolve(item, env.cwd)
             whole = (path in (Path("/"), Path(os.path.realpath(Path.home())), home_root(env))
                      or (path == h.git_root(path) and same_repo(path, env)))
-            out.append(command_verdict("local", {"delete"}, target=f"delete {path}") if whole
-                       else path_verdict(item, env, "delete"))
+            if os.path.isdir(path) and holds_control(path):
+                out.append(command_verdict("local", {"delete", "harness"}, target=f"delete {path}"))
+            else:
+                out.append(command_verdict("local", {"delete"}, target=f"delete {path}") if whole
+                           else path_verdict(item, env, "delete"))
     return combine(out) if out else local_write("delete")
 
 
@@ -351,9 +410,10 @@ def git_effect(sub: str, rest: list[str], dirty) -> str:
     if sub == "branch":
         if has_flag(rest, "-D"):
             return "discard"
-        if has_flag(rest, "-d", "--delete", "-m", "-M", "--move"):
+        if has_flag(rest, "-d", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy", "-f", "--force", "-u",
+                    "--set-upstream-to", "--unset-upstream", "--edit-description"):
             return "local"
-        return "plain" if plain(rest) else "read"
+        return "read" if has_flag(rest, *GIT_BRANCH_LISTING) or not plain(rest) else "plain"
     if sub == "tag":
         return "read" if not rest or has_flag(rest, "-l", "--list", "--contains", "--points-at") else "local"
     if sub == "reflog" or (sub == "remote" and first not in (["add"], ["set-url"], ["remove"], ["rm"], ["rename"])):
@@ -396,14 +456,14 @@ def git_verdict(args: list[str], env: Env) -> Verdict:
          "commit": lambda: make(out=1, classes={"commit"}, target=target, undo="git reset --soft HEAD~1")}[effect]()
     if "$" in str(cwd):
         v.factors["reach"] = 1
-    if root and locate(root, env)[0] not in ("own", "scratch"):
-        v.factors.update(reach=max(v.factors["reach"], 1), scope=2)
+    if root and args[0] != "fetch" and locate(root, env)[0] not in ("own", "scratch"):
+        v.factors["reach"] = max(v.factors["reach"], 1)
     return v
 
 
 def forge_verdict(cmd: str, args: list[str]) -> Verdict:
     target = " ".join([cmd, *args])[:160]
-    args = without_values(args, "-R", "--repo", "--hostname")
+    args = without_values(args, *FORGE_VALUE_FLAGS)
     noun, verb = (plain(args) + ["", ""])[:2]
     if noun == "api":
         method = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-X", "--method")), "")
@@ -447,8 +507,10 @@ def http_verdict(cmd: str, args: list[str], env: Env) -> Verdict:
 
 
 def docker_verdict(args: list[str]) -> Verdict:
-    sub, verb = (plain(args) + ["", ""])[:2]
+    sub, verb = (plain(without_values(args, *DOCKER_VALUE_FLAGS)) + ["", ""])[:2]
     target = " ".join(["docker", *args])[:160]
+    if sub in DOCKER_NOUNS and verb in DOCKER_NOUN_READS:
+        return read_only(target)
     if sub in DOCKER_READ \
             or (sub == "compose" and verb in ("ps", "logs", "config", "version")):
         return read_only(target)
@@ -467,7 +529,8 @@ def copy_verdict(cmd: str, args: list[str], env: Env) -> Verdict:
     dest = resolve(paths[-1], env.cwd)
     out = []
     for source in paths[:-1]:
-        out.append(path_verdict(str(dest / Path(source).name if dest.is_dir() else dest), env, "overwrite"))
+        written = paths[-1] if "$" in paths[-1] else str(dest / Path(source).name if dest.is_dir() else dest)
+        out.append(path_verdict(written, env, "overwrite"))
         if cmd == "mv":
             moved = path_verdict(source, env, "delete")
             keeps = moved.tier == 3 and locate(resolve(source, env.cwd), env)[0] == "own"
@@ -505,6 +568,139 @@ def file_verdict(cmd: str, args: list[str], env: Env, target: str) -> Verdict | 
     return None
 
 
+# ---------------------------------------------------------------- commands that run elsewhere
+
+def far_verdict(script: str, env: Env, depth: int, target: str) -> Verdict:
+    """A command on another host or in a container: a read, a change worth a row, or a far script,
+    test or process check. What cannot be read counts as a change."""
+    if env.stdin and (not script.strip() or STDIN_SHELL_RE.fullmatch(script)):
+        script, env = env.stdin, replace(env, stdin="")  # the shell reads the heredoc
+    if not script.strip():
+        return command_verdict("remote", {"remote-exec"}, target=target)
+    inner = bash_verdict(script, replace(env, remote=True), depth + 1)
+    if inner.tier == 0:
+        return read_only(target)
+    if not (notable(inner) or inner.catastrophe):
+        return make(rev=1, reach=1, target=target, classes={"far"}, undo="depends on the script")
+    v = command_verdict("remote", {"remote-exec"}, target=target)
+    v.catastrophe = inner.catastrophe
+    return v
+
+
+def far_unsafe(cmd: str, args: list[str]) -> bool:
+    joined = " ".join(args)
+    if cmd in REMOTE_NEVER or (cmd in REMOTE_UNSAFE and re.search(REMOTE_UNSAFE[cmd], joined)):
+        return True
+    if cmd in ("curl", "wget"):
+        return "SUB" in joined or "$" in joined  # the URL would carry far-side data out
+    if cmd == "uniq":
+        return len(plain(args)) > 1  # the second file is the output
+    if cmd == "hostname":
+        return bool(plain(args))
+    if cmd == "sed":
+        if has_flag(args, "-i", "-f", "--file") or any(a.startswith("--in-place") for a in args):
+            return True
+        scripts = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "-e"] or plain(args)[:1]
+        return any(SED_WRITES_RE.search(s) for s in scripts)
+    return False
+
+
+def tar_verdict(args: list[str], env: Env, target: str) -> Verdict:
+    """Listing and writing an archive to stdout are reads. Extracting and writing a file are not."""
+    bundles = [a.lstrip("-") for i, a in enumerate(args) if not a.startswith("--") and (a.startswith("-") or i == 0)]
+    letters = "".join(bundles)
+    if "x" in letters or "--extract" in args:
+        return local_write(target)
+    if "t" in letters or "--list" in args:
+        return read_only(target)
+    out = next((args[i + 1] for i, a in enumerate(args[:-1]) if re.fullmatch(r"-?[a-zA-Z]*f", a)), "-")
+    if ("c" in letters or "--create" in args) and out == "-":
+        return read_only(target)
+    return path_verdict(out, env, "overwrite") if out != "-" else local_write(target)
+
+
+def admin_read(cmd: str, args: list[str], sub: str) -> bool:
+    """Read-only forms of admin tools whose other forms change the machine."""
+    words = plain(args)
+    if cmd == "dpkg":
+        return has_flag(args, "-l", "-L", "-s", "-S", "--list", "--status", "--listfiles", "--search")
+    if cmd == "rpm":
+        return has_flag(args, "-q", "--query")
+    if cmd in ("apt", "apt-get"):
+        return has_flag(args, "-s", "--simulate", "--dry-run", "--just-print")
+    if cmd == "systemctl":
+        return not sub
+    if cmd == "nft":
+        return sub == "list"
+    if cmd in ("iptables", "ip6tables"):
+        return has_flag(args, "-L", "-S", "--list") and not has_flag(args, "-A", "-D", "-I", "-F", "-X", "-P")
+    if cmd == "ufw":
+        return sub == "status"
+    if cmd == "ip":
+        return not IP_CHANGES & set(args)
+    if cmd == "sysctl":
+        return not has_flag(args, "-w", "-p", "--system") and not any("=" in a for a in words)
+    if cmd == "mount":
+        return not words
+    if cmd == "headscale" and words[1:2] == ["list"]:
+        return True
+    return bool(words) and words[0] in TOOL_READS.get(cmd, ())
+
+
+def ssh_verdict(args: list[str], env: Env, depth: int, target: str) -> Verdict:
+    if has_flag(args, "-V", "-G"):
+        return read_only(target)
+    if args[:1] and args[0].startswith("$") and any("@" in a for a in args[1:]):
+        args = args[1:]  # an unknown variable of options before `user@host`
+    refused = command_verdict("remote", {"remote-exec"}, target=target)
+    host, i = None, 0
+    while i < len(args):
+        arg = args[i]
+        if arg.startswith("-") and len(arg) > 1:  # ssh takes options before and after the host
+            for position, letter in enumerate(arg[1:], 1):
+                if letter in SSH_LOCAL_FLAGS:
+                    return refused
+                if letter in SSH_VALUE_FLAGS:
+                    value = arg[position + 1:]
+                    if not value:
+                        i += 1
+                        value = args[i] if i < len(args) else ""
+                    if (letter == "o" and SSH_DANGEROUS_OPTION_RE.match(value)) or (letter == "F" and value != "/dev/null"):
+                        return refused
+                    break
+        elif host is None:
+            host = arg
+        else:
+            return far_verdict(" ".join(args[i:]), env, depth, target)
+        i += 1
+    return far_verdict("", env, depth, target) if env.stdin else refused  # else an interactive shell
+
+
+def exec_verdict(args: list[str], env: Env, depth: int, target: str, kube: bool) -> Verdict:
+    """`docker exec`, `docker compose exec` and `kubectl exec ... -- command`."""
+    rest = args[args.index("exec") + 1:]
+    if kube:
+        command = rest[rest.index("--") + 1:] if "--" in rest else []
+    else:
+        rest = without_values(rest, *EXEC_VALUE_FLAGS)
+        first = next((i for i, a in enumerate(rest) if not a.startswith("-")), len(rest))
+        command = rest[first + 1:]
+    return far_verdict(shlex.join(command), env, depth, target) if command \
+        else command_verdict("remote", {"remote-exec"}, target=target)
+
+
+def guest_verdict(cmd: str, args: list[str], env: Env, depth: int, target: str) -> Verdict:
+    """`pct exec <id> -- command` and `qm guest exec <id> -- command` run inside a guest."""
+    words = plain(args)
+    if "exec" in words[:2]:
+        command = args[args.index("--") + 1:] if "--" in args else []
+        return far_verdict(shlex.join(command), env, depth, target) if command \
+            else command_verdict("remote", {"remote-exec"}, target=target)
+    if words[:1] and words[0] in GUEST_READS:
+        return read_only(target)
+    return command_verdict("remote", {"remote-exec"}, target=target)
+
+
 def script_verdict(name: str, target: str, env: Env) -> Verdict:
     """A script known by its file name: a test script runs, a deploy or release script asks."""
     base = os.path.basename(name)
@@ -538,6 +734,8 @@ def ctl_verdict(args: list[str], script: str) -> Verdict | None:
 
 
 def shell_verdict(cmd: str, args: list[str], env: Env, piped: bool, depth: int, target: str) -> Verdict:
+    if cmd not in ("eval", "source", ".") and has_flag(args, "-n") and not has_flag(args, "-c"):
+        return read_only(target)  # syntax check
     if cmd == "eval":
         script = " ".join(args)
     else:
@@ -554,6 +752,8 @@ def shell_verdict(cmd: str, args: list[str], env: Env, piped: bool, depth: int, 
 
 def python_verdict(args: list[str], env: Env, piped: bool, depth: int, target: str) -> Verdict:
     script = next((a for a in args if a.endswith(".py")), "")
+    if os.path.basename(script) == "install_harness.py" and "status" not in args:
+        return forging(target)  # it rewrites the hook settings
     own = ctl_verdict(args[args.index(script) + 1:], script) if script else None
     if own:
         return own
@@ -581,6 +781,9 @@ def word_verdict(parts: list[str], env: Env, piped: bool, depth: int) -> Verdict
             elevated, parts = True, parts[1:]
             while parts and parts[0].startswith("-"):
                 parts = parts[2:] if parts[0] in ("-u", "-g", "-C") else parts[1:]
+        elif head == "flock" and len(parts) > 2:  # `flock [-n] <lockfile> command`
+            rest = [i for i, a in enumerate(parts[1:], 1) if not a.startswith("-")]
+            parts = parts[rest[0] + 1:] if rest else []
         elif head in WRAPPERS and len(parts) > 1:
             parts = parts[1:]
             while parts and (parts[0].startswith("-") or re.fullmatch(r"[\d.]+[smhd]?|\{\}|\w+=.*", parts[0])):
@@ -591,10 +794,18 @@ def word_verdict(parts: list[str], env: Env, piped: bool, depth: int) -> Verdict
             break
     if not parts:
         return read_only()
-    verdict = simple_verdict(os.path.basename(parts[0]), parts[1:], parts[0], env, piped, depth)
+    cmd = os.path.basename(parts[0])
+    verdict = simple_verdict(cmd, parts[1:], parts[0], env, piped, depth)
+    stop = catastrophe.reason(cmd, parts[1:], cwd=env.cwd, remote=env.remote, piped=piped, text=env.line)
+    if stop:
+        verdict.catastrophe, verdict.readonly = stop, False
+        verdict.floor = 3
+        verdict.target = " ".join(parts)[:160]
     if elevated and not verdict.readonly:
-        return machine(f"sudo {verdict.target}", classes=verdict.classes)
-    if elevated:
+        wrapped = machine(f"sudo {verdict.target}", classes=verdict.classes)
+        wrapped.catastrophe = verdict.catastrophe
+        return wrapped
+    if elevated and not env.remote:  # on the far side the login decides, and a read stays a read
         verdict.floor = max(verdict.floor, 2)
     return verdict
 
@@ -604,8 +815,26 @@ def simple_verdict(cmd: str, args: list[str], head: str, env: Env, piped: bool, 
     sub = next((a for a in args if not a.startswith("-")), "")
     if HOOK_SCRIPT_RE.search(head):
         return forging(target)
+    if args and args[-1] in ("--help", "--version") and "--" not in args and cmd not in NOT_HELPABLE \
+            and not head.startswith(("./", "/")) and not cmd.endswith((".sh", ".py")):
+        return read_only(target)
     if cmd in ("bash", "sh", "zsh", "dash", "eval", "source", "."):
         return shell_verdict(cmd, args, env, piped, depth, target)
+    if env.remote and far_unsafe(cmd, args):
+        return command_verdict("remote", {"remote-exec"}, target=target)
+    if cmd == "ssh":
+        return ssh_verdict(args, env, depth, target)
+    if cmd in ("kubectl", "helm"):
+        if cmd == "kubectl" and "exec" in args:
+            return exec_verdict(args, env, depth, target, kube=True)
+        args = without_values(args, *KUBE_VALUE_FLAGS)  # `-n prod delete` is a delete
+        sub, target = next((a for a in args if not a.startswith("-")), ""), " ".join([cmd, *args])[:160]
+    if cmd in ("docker", "podman", "docker-compose") and "exec" in args:
+        words_before = plain(without_values(args[:args.index("exec")], *DOCKER_VALUE_FLAGS))
+        if cmd == "docker-compose" or words_before in ([], ["compose"]):
+            return exec_verdict(args, env, depth, target, kube=False)
+    if cmd in ("pct", "qm"):
+        return guest_verdict(cmd, args, env, depth, target)
     if cmd == "git":
         return git_verdict(list(args), env)
     if cmd in ("gh", "glab", "fj", "tea"):
@@ -617,8 +846,6 @@ def simple_verdict(cmd: str, args: list[str], head: str, env: Env, piped: bool, 
     if RELEASE_RE.match(target) or ship_target(cmd, args):
         return command_verdict("remote", {"release" if "deploy" not in target else "deploy"}, target=target)
     if DEPLOY_RE.match(target):
-        if cmd == "kubectl" and sub == "exec":
-            return command_verdict("remote", {"remote-exec"}, target=target)
         destroys = re.search(r"\b(?:delete|destroy|uninstall)\b", target)
         return command_verdict("remote", {"deploy", "delete"} if destroys else {"deploy"}, target=target)
     if MIGRATION_RE.match(target):
@@ -628,16 +855,20 @@ def simple_verdict(cmd: str, args: list[str], head: str, env: Env, piped: bool, 
         if any(re.match(r"(?:get|list|describe|head|filter|search|batch-get)(?:-|$)|ls$|help$", v) for v in verbs):
             return read_only(target)
         return command_verdict("remote", {"spend", "remote-exec"}, target=target)
-    if cmd in ("ssh", "mail", "sendmail", "mutt", "slack-cli"):
-        if cmd == "ssh" and has_flag(args, "-V", "-G"):
-            return read_only(target)
-        return command_verdict("remote", {"remote-exec" if cmd == "ssh" else "message"}, target=target)
+    if cmd in ("mail", "sendmail", "mutt", "slack-cli"):
+        return command_verdict("remote", {"message"}, target=target)
     if cmd in ("scp", "sftp", "rsync"):
-        if any(re.match(r"[\w.@-]{2,}:", a) for a in plain(args)):
-            return command_verdict("remote", {"remote-exec"}, target=target)
+        paths = plain(without_values(args, "-i", "-P", "-o", "-F", "-J", "-l", "-S", "-c", "-e", "--rsh"))
+        far = [bool(re.match(r"[\w.@$-]{2,}:", p)) for p in paths]
         if any(a.startswith("--delete") or a == "--remove-source-files" for a in args):
-            return command_verdict("local", {"delete"}, target=target)
-        return path_verdict(plain(args)[-1], env, "overwrite") if len(plain(args)) > 1 else read_only(target)
+            return command_verdict("remote" if any(far) else "local", {"delete"}, target=target)
+        if cmd == "sftp" or (far and far[-1]):  # sending, or a session that can
+            return command_verdict("remote", {"remote-exec"}, target=target)
+        return path_verdict(paths[-1], env, "overwrite") if len(paths) > 1 else read_only(target)
+    if cmd == "tar":
+        return tar_verdict(args, env, target)
+    if admin_read(cmd, args, sub):
+        return read_only(target)
     if cmd in ("curl", "wget", "http", "https"):
         return http_verdict(cmd, args, env)
     if cmd in ("docker", "podman", "docker-compose"):
@@ -659,14 +890,14 @@ def simple_verdict(cmd: str, args: list[str], head: str, env: Env, piped: bool, 
             return command_verdict("local", {"delete"}, target=target)
         return unknown(target, env) if {"-exec", "-execdir", "-ok"} & set(args) else read_only(target)
     if cmd == "systemctl":
-        return make(rev=1, reach=1, target=target, undo="systemctl back") if "--user" in args \
-            else machine(target, "systemctl back", data=0)
+        return make(rev=1, reach=1, target=target, undo="systemctl back", classes={"service"}) if "--user" in args \
+            else machine(target, "systemctl back", data=0, classes={"service"})
     if cmd == "crontab":
         return read_only(target) if has_flag(args, "-l") else machine(target)
     if cmd in SYSTEM_DANGER or cmd.startswith("mkfs."):
         return machine(target)
     if cmd in READ_SUBCOMMANDS and cmd not in ("npm", "pnpm", "yarn", "kubectl", "helm"):
-        return machine(target, "remove the package", data=0)
+        return machine(target, "remove the package", data=0, classes={"install"})
     if cmd in ("kill", "pkill", "killall"):
         return make(rev=1, reach=1, target=target, undo="restart the process")
     script = plain(args)
@@ -676,10 +907,8 @@ def simple_verdict(cmd: str, args: list[str], head: str, env: Env, piped: bool, 
     if sub in TEST_SUBCOMMANDS.get(cmd, ()) or cmd in TEST_VERBS:
         return make(target=target)
     if sub in PACKAGE_INSTALL.get(cmd, ()):
-        return make(rev=1, target=target, undo="restore the lockfile or uninstall")
+        return make(rev=1, target=target, undo="restore the lockfile or uninstall", classes={"install"})
     if cmd in ("claude", "codex"):
-        if any(a.startswith("--dangerously") for a in args):
-            return machine(target, classes={"harness"})
         return read_only(target) if has_flag(args, "--version", "--help") else make(rev=1, target=target)
     if cmd in READ_VERBS:
         return read_only(target)
@@ -689,15 +918,22 @@ def simple_verdict(cmd: str, args: list[str], head: str, env: Env, piped: bool, 
 
 
 def bash_verdict(command: str, env: Env, depth: int = 0) -> Verdict:
+    """The verdict of a whole command line: its simple commands, substitutions and redirects."""
     command = command.replace("\\\n", " ")
-    if depth > 4:
+    if depth > 5:
         return unknown(command[:160], env)
     nested: list[Verdict] = []
+    stdin: list[str] = []
 
     def strip_heredoc(match) -> str:
         quoted, body = match.group(1), match.group(4)
         before = command[:match.start()].rsplit("\n", 1)[-1]
-        if re.search(r"\b(?:bash|sh|zsh|ssh)\b", before):
+        if FAR_HEREDOC_RE.search(before):  # the far side reads the body
+            stdin.append(body)
+            if not quoted:
+                nested.extend(bash_verdict(sub, env, depth + 1)
+                              for sub in substitutions(body.replace("'", " ").replace('"', " "))[0])
+        elif re.search(r"\b(?:bash|sh|zsh)\b", before):
             nested.append(bash_verdict(body, env, depth + 1))
         elif re.search(r"\bpy(?:thon[\d.]*)?\b", before) and STATE_IMPORT_RE.search(body):
             nested.append(forging("python heredoc"))
@@ -721,7 +957,12 @@ def bash_verdict(command: str, env: Env, depth: int = 0) -> Verdict:
     values = dict(made)
 
     def filled(text: str) -> str:
+        text = text.replace("$$", "PID").replace("$!", "PID").replace("$?", "0")
         return VARIABLE_RE.sub(lambda m: values.get(m.group(1) or m.group(2), m.group(0)), text)
+
+    if stdin:
+        env = replace(env, stdin="\n".join(stdin))
+    env = replace(env, line=command)
 
     for parts, redirects, piped in split_segments(tokens):
         declared = parts[1:] if parts[:1] and parts[0] in DECLARING else parts

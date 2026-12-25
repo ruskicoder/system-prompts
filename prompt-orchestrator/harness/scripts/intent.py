@@ -17,6 +17,9 @@ AFFIRMATIVES = ("yes", "y", "yep", "yeah", "ok", "okay", "sure", "confirm", "con
 ASSUMPTION_RE = re.compile(r"\b(?:I assume|I assumed|I(?:'m| am) assuming|assuming (?:that )?you|I took (?:that|this) "
                            r"(?:as|to mean)|I(?:'ll| will) take (?:that|this) as|I read (?:that|this) as"
                            r"|presumably you)\b", re.I)
+# After the yes, any of these words negates or changes what was proposed.
+CHANGE_RE = re.compile(r"\b(?:no|not|don't|do not|dont|but|except|instead|however|only|rather|without|stop|cancel|wait|"
+                       r"hold|actually|also|change|changes|skip|leave|add|remove|rename|drop|unless|before that)\b|\?", re.I)
 WIDE_ENTRIES = {"**", "*", ".", "/", "~", "**/*", "./**"}
 
 
@@ -49,9 +52,14 @@ def propose(scope: dict, restate: str, paths, targets, classes, max_entries: int
 
 
 def is_affirmative(reply: str, extra=()) -> bool:
-    known = {a.lower() for a in (*AFFIRMATIVES, *extra)}
-    parts = [p.strip() for p in re.split(r"[,.!;:\n]+", reply.lower()) if p.strip()]
-    return bool(parts) and all(p in known for p in parts)
+    """The reply opens with a yes, and the rest neither negates it nor changes the scope."""
+    text = reply.strip().lower()
+    known = sorted({a.lower() for a in (*AFFIRMATIVES, *extra)}, key=len, reverse=True)
+    for word in known:
+        opening = re.match(rf"{re.escape(word)}(?![\w'])", text)
+        if opening:
+            return not CHANGE_RE.search(text[opening.end():])
+    return False
 
 
 def on_reply(scope: dict, words: str, extra=()) -> str:

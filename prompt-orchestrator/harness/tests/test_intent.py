@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from gov import WINDOW, Gov
+from gov import STOPPED, WINDOW, WORK, Gov
 from test_harness import SCRIPTS, h, ih
 
 import intent
@@ -30,7 +30,7 @@ class ContractTests(Gov):
         self.assertIsNone(self.bash("git status"))
         self.contract("src", confirm=False)
         self.assertIsNone(self.write(self.src))
-        self.assertEqual(2, ledger.decisions(self.ctx())[-1]["tier"])  # unconfirmed: logged
+        self.assertEqual([], ledger.decisions(self.ctx()))  # a reversible edit earns no row
 
     def test_19_only_the_prompt_hook_confirms(self):
         self.contract("src", confirm=False)
@@ -99,21 +99,20 @@ class AfkTests(Gov):
         ctx.scope["afk"]["until"] = time.time() - 1
         ctx.save()
         self.assertFalse(ledger.afk_active(self.ctx().scope))
-        self.assertEqual("ask", self.decision(self.bash("git push", sid="s9")))
+        self.assertEqual("ask", self.decision(self.bash(STOPPED, sid="s9")))
 
-    def test_afk_refuses_questions_and_keeps_granted_work(self):
+    def test_afk_refuses_questions_and_lets_work_run(self):
         self.contract("src")
         self.prompt("harness afk: 1h")
         self.assertEqual("deny", self.decision(self.gate("AskUserQuestion", {"questions": []})))
-        self.prompt("harness grant: push until 1h")
-        self.assertIsNone(self.bash("git push"))
+        self.assertIsNone(self.bash("git push origin feat"))
 
     def test_24_replay_runs_once_and_stamps_the_reply(self):
         self.contract("src")
         self.prompt("harness afk: 1h")
-        self.bash("git commit -m x")
-        self.bash("git push")
-        self.bash("npm publish")
+        self.bash("git push origin feat")
+        self.bash(STOPPED)
+        self.bash("terraform destroy")
         out = self.prompt("harness afk: off")
         self.assertIn("AFK ended", out)
         self.assertIn("| D-1 |", out)
@@ -181,7 +180,7 @@ class ClarifierTests(Gov):
         verdict('**Result**\nVERDICT: clear\nThe user typed "fix the parser and the lexer in src".')
         self.assertIsNone(self.write(src))
         self.assertIn("clarifier", [r["source"] for r in ledger.decisions(self.ctx())])
-        self.assertEqual("deny", self.decision(self.bash("git push")))
+        self.assertEqual("deny", self.decision(self.bash(STOPPED)))
 
 
 class SafetyTests(Gov):
@@ -223,32 +222,32 @@ class SafetyTests(Gov):
     def test_27_a_session_older_than_the_install_is_never_denied(self):
         self.installed(time.time())
         self.write_transcript(int(WINDOW * 0.9), started=time.time() - 7200)
-        self.assertIsNone(self.bash("git push"))
+        self.assertIsNone(self.bash(STOPPED))
         self.assertIsNone(self.write(self.repo / "auth.py"))
         self.assertEqual({}, self.stop())
         out = self.prompt("carry on")
         self.assertIn("harness role:", out)
         self.assertNotIn("harness role:", self.prompt("and again"))
         self.prompt("harness role: late")
-        self.assertEqual("deny", self.decision(self.bash("git push")))  # opted in
+        self.assertEqual("deny", self.decision(self.bash(STOPPED)))  # opted in
 
     def test_27_without_an_install_record_the_gates_stay_off(self):
         (h.state_dir() / "install-manifest.json").unlink()
         self.percent(90)
-        self.assertIsNone(self.bash("git push"))
+        self.assertIsNone(self.bash(STOPPED))
         self.assertNotIn("harness role:", self.prompt("hello"))
 
     def test_28_kill_switches(self):
         self.percent(90)
         self.env["PO_HARNESS_GATES"] = "off"
-        self.assertIsNone(self.bash("git push"))
+        self.assertIsNone(self.bash(STOPPED))
         self.assertEqual({}, self.stop())
         del self.env["PO_HARNESS_GATES"]
         h.write_user_config({"rotation": {"enabled": False}})
-        self.assertEqual("ask", self.decision(self.bash("git push")))
+        self.assertEqual("ask", self.decision(self.bash(STOPPED)))
         self.assertEqual({}, self.stop())
         h.write_user_config({"rotation": {"enabled": False}, "risk": {"mode": "off"}, "intent": {"mode": "off"}})
-        self.assertIsNone(self.bash("git push"))
+        self.assertIsNone(self.bash(STOPPED))
 
     def test_30_a_100_mb_transcript_is_read_from_its_tail(self):
         big = self.home / "big.jsonl"
@@ -267,7 +266,7 @@ class SafetyTests(Gov):
         with mock.patch.object(rotation, "tail_lines", spy):
             self.assertEqual(150_000, rotation.context_tokens(big))
         self.assertEqual([rotation.TAIL_SIZES[0]], sizes)
-        found = self.gate("Bash", {"command": "ls"}, transcript=big)
+        found = self.gate("Bash", {"command": WORK}, transcript=big)
         self.assertEqual("deny", self.decision(found))
 
 
@@ -306,7 +305,7 @@ class InstallTests(Gov):
         (self.home / ".claude").mkdir()
         ih.install_tool("claude", self.args())
         scripts = ih.data_home() / "scripts"
-        payload = json.dumps(self.payload("PreToolUse", "fresh", tool_name="Bash", tool_input={"command": "git push"},
+        payload = json.dumps(self.payload("PreToolUse", "fresh", tool_name="Bash", tool_input={"command": STOPPED},
                                           context_window={"context_window_size": WINDOW}))
         self.write_transcript(20_000, started=time.time() + 1)
         proc = subprocess.run([sys.executable, str(scripts / "gate.py")], input=payload, capture_output=True,

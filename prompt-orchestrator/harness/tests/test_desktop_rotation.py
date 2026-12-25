@@ -6,10 +6,11 @@ import subprocess
 import sys
 import unittest
 
-from gov import Gov
+from gov import WORK, Gov
 from test_harness import ROOT
 
 import ledger
+import risk
 
 START_TOOL = "mcp__ccd_session__start_session"
 GUARD = ROOT / "skills" / "ci-enforcement" / "guard.py"
@@ -39,7 +40,7 @@ class StartTests(Gov):
     def test_01_an_unclicked_proposal_neither_retires_nor_frees_the_session(self):
         self.assertPasses(self.start())
         self.assertNotIn("handed_over", self.ctx().rot)
-        self.assertEqual("deny", self.decision(self.bash("ls")))  # still at the block
+        self.assertEqual("deny", self.decision(self.bash(WORK)))  # still at the block
         self.assertPasses(self.start())  # a second try is not a deadlock
         follow = self.gate(START_TOOL, {"proposal_id": "task_1"})
         self.assertIn(self.decision(follow), (None,))  # the user told the session to start it
@@ -49,7 +50,7 @@ class StartTests(Gov):
         self.assertIn("card", first["reason"])
         self.assertEqual({}, self.stop("Click the card, or paste:\nharness takeover: orch", active=True))
         self.successor()
-        self.assertIn("handed over", self.bash("ls")["permissionDecisionReason"])
+        self.assertIn("handed over", self.bash(WORK)["permissionDecisionReason"])
 
     def test_01_rotate_off_frees_a_session_with_a_dismissed_card_below_the_block(self):
         self.percent(30)
@@ -73,7 +74,7 @@ class StartTests(Gov):
         self.assertEqual("deny", self.decision(self.gate(START_TOOL, {"proposal_id": "task_9"})))  # none made yet
 
     def test_01_the_reason_names_the_fallback(self):
-        reason = self.bash("ls")["permissionDecisionReason"]
+        reason = self.bash(WORK)["permissionDecisionReason"]
         self.assertIn("own_initiative", reason)
         self.assertLess(reason.index("user_asked"), reason.index("own_initiative"))
 
@@ -130,10 +131,10 @@ class VariableTests(Gov):
     def test_03_an_unknown_variable_is_no_drift_and_stays_careful(self):
         for command in ('echo x > "$H/notes.md"', "cp src/a.py $DEST/a.py", "cd $SOMEWHERE && touch f"):
             with self.subTest(command=command):
-                found = self.bash(command)
-                self.assertPasses(found)
-                self.assertEqual(2, ledger.decisions(self.ctx())[-1]["tier"])
-        self.assertEqual("ask", self.decision(self.bash("rm -rf $UNKNOWN/build")))
+                self.assertPasses(self.bash(command))
+                self.assertEqual(2, risk.evaluate("Bash", {"command": command}, self.repo, home=self.repo).tier)
+        self.assertPasses(self.bash("rm -rf $UNKNOWN/build"))
+        self.assertEqual("ask", self.decision(self.bash("rm -rf $UNKNOWN/")))
         self.assertEqual("ask", self.decision(self.bash("S=$HOME/.claude; echo x > $S/settings.json")))
 
 

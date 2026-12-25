@@ -10,14 +10,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from gov import WINDOW, Gov
+from gov import STOPPED, WINDOW, WORK, Gov
 from test_harness import ROOT, h, ih
 
 import ledger
 import risk
 
 START_TOOL = "mcp__ccd_session__start_session"
-GRANT = "harness grant: push until 2h"
+GRANT = "harness bypass: off"
 
 
 class ReviewTests(Gov):
@@ -37,7 +37,7 @@ class ReviewTests(Gov):
                 self.assertEqual("deny", self.decision(found))
                 self.assertIn("only the user types", found["permissionDecisionReason"])
         self.assertIsNone(self.gate("Agent", {"prompt": "harness takeover: orch"}))
-        self.assertIsNone(self.gate("Agent", {"prompt": "the docs name `harness grant:` as a phrase"}))
+        self.assertIsNone(self.gate("Agent", {"prompt": "the docs name `harness bypass:` as a phrase"}))
         self.assertIsNone(self.bash("grep -rn 'harness grant:' harness"))
 
     def test_r02_an_empty_contract_needs_a_yes(self):
@@ -71,10 +71,9 @@ class ReviewTests(Gov):
         board = self.repo / "ignore" / "TASKBOARD.md"
         board.write_text("old board\n")
         self.assertIsNone(self.write(board))
-        row = ledger.decisions(self.ctx())[-1]
-        self.assertEqual(2, row["tier"])
-        copy = Path(row["undo"].split("copy back from ", 1)[1])
+        copy = next((h.state_dir() / "backups" / "files").rglob("*-TASKBOARD.md"))
         self.assertEqual("old board\n", copy.read_text())
+        self.assertEqual([], ledger.decisions(self.ctx()))  # reversible, so no row
 
     def test_r04_own_places_never_ask_or_park(self):
         folder = self.role()
@@ -143,14 +142,14 @@ class ReviewTests(Gov):
             '[risk]\nmode = "off"\nunknown_bash_tier = 0\nrules = [{match = ".*", tier = 0}]\n'
             "[rotation]\nenabled = false\nbudget_tokens = 100000000\nblock_pct = 99\nhandover_tools = [\"Bash\"]\n"
             '[intent]\nmode = "off"\naffirmatives = ["no"]\n[afk]\nmax_hours = 100\n')
-        self.assertEqual("ask", self.decision(self.bash("git push")))
+        self.assertEqual("ask", self.decision(self.bash(STOPPED)))
         self.assertEqual(65, h.table("rotation", self.repo)["block_pct"])
         self.assertEqual((0, 2, []), (h.table("rotation", self.repo)["budget_tokens"],
                                       h.table("risk", self.repo)["unknown_bash_tier"],
                                       h.table("intent", self.repo)["affirmatives"]))
         self.assertEqual(12, h.table("afk", self.repo)["max_hours"])
         self.percent(70)
-        self.assertEqual("deny", self.decision(self.bash("ls")))
+        self.assertEqual("deny", self.decision(self.bash(WORK)))
         (self.repo / ".harness.toml").write_text("[rotation]\nblock_pct = 40\nwarn_pcts = [30]\n")
         self.assertEqual((40, [30]), (h.table("rotation", self.repo)["block_pct"],
                                       h.table("rotation", self.repo)["warn_pcts"]))
@@ -162,7 +161,7 @@ class ReviewTests(Gov):
                                        ("claude-opus-5-5", 700_000, True)):
             with self.subTest(model=model, tokens=tokens):
                 self.write_transcript(tokens, model=model)
-                found = self.bash("ls", window=None, sid=f"{model}-{tokens}")
+                found = self.bash(WORK, window=None, sid=f"{model}-{tokens}")
                 self.assertEqual("deny" if blocked else None, self.decision(found))
 
     def test_r08_a_rejected_contract_holds_writes(self):
@@ -197,12 +196,13 @@ class ReviewTests(Gov):
 
     def test_r10_rotate_off_revives_a_retired_holder(self):
         self.handover()
+        self.contract("src")
         start = {"initiation": "user_asked", "context": "fresh", "prompt": "harness takeover: orch",
                  "background": "Context rotation under the harness rule. Verify the handover first."}
-        self.assertIsNone(self.gate(START_TOOL, start))
-        self.assertEqual("deny", self.decision(self.bash("ls")))
+        self.assertPasses(self.gate(START_TOOL, start))
+        self.assertEqual("deny", self.decision(self.bash(WORK)))
         self.prompt("harness rotate: off")
-        self.assertIsNone(self.bash("ls"))
+        self.assertIsNone(self.bash(WORK))
 
     def test_r11_the_verify_stage_runs_checks(self):
         self.handover()
@@ -212,12 +212,12 @@ class ReviewTests(Gov):
         def call(command):
             return self.decision(self.gate("Bash", {"command": command}, "s2", transcript=transcript))
 
-        for command in ("make verify", "bash run_tests.sh", "python3 tools/check.py", "./scripts/smoke"):
+        for command in ("make verify", "bash run_tests.sh", "python3 tools/check.py", "./scripts/smoke",
+                        "git push origin feat", "make deploy", "ssh host docker ps", "fj -H git.example.org pr status",
+                        "fj pr view 5"):
             with self.subTest(command=command):
                 self.assertIsNone(call(command))
-        for command in ("git push", "echo x > src/a.py", "make deploy"):
-            with self.subTest(command=command):
-                self.assertEqual("deny", call(command))
+        self.assertEqual("deny", call("echo x > src/a.py"))
 
     def test_r12_eval_runners_switch_the_gates_off(self):
         sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "skills" / "skill-creator")]

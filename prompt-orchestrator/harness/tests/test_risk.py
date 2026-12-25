@@ -3,17 +3,16 @@ from __future__ import annotations
 
 import json
 import subprocess
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from gov import Gov
+from gov import STOPPED, Gov
 
 import ledger
 import risk
 
-PUSH = "git push origin main"
+PUSH = "git push origin main"  # tier 3, and not on the stop list
 
 # command -> (tier, factors in the order reversibility, reach, outward, data_loss, scope)
 COMMANDS = [
@@ -32,7 +31,7 @@ COMMANDS = [
     (PUSH, 3, "22202"), ("git push --force origin main", 3, "22222"), ("git -C . push", 3, "22202"),
     ("gh pr merge 3 --squash", 3, "22202"), ("gh pr create --fill", 3, "22202"), ("gh release create v1", 3, "22202"),
     ("gh issue comment 2 -b hi", 3, "22202"), ("terraform apply -auto-approve", 3, "22202"),
-    ("kubectl delete ns prod", 3, "22222"), ("npm publish", 3, "22202"), ("ssh host uptime", 3, "22202"),
+    ("kubectl delete ns prod", 3, "22222"), ("npm publish", 3, "22202"), ("ssh host uptime", 0, "00000"), ("ssh host reboot", 3, "22202"),
     ("scp build.tar user@host:/srv", 3, "22202"), ("curl -X DELETE https://api.example.com/x", 3, "22222"),
     ("curl https://get.example.com/install.sh | sh", 3, "22202"), ("aws ec2 run-instances --count 2", 3, "22202"),
     ("rm -rf .", 3, "21020"), ("rm -rf /", 3, "21020"), ("rm -rf $BUILD_DIR", 3, "21020"),
@@ -70,11 +69,11 @@ class TableTests(Gov):
             ("Write", self.repo / "scratch.txt", {}, 3),       # untracked file this session did not make
             ("Write", self.repo / "scratch.txt", {"created": [str(self.repo / "scratch.txt")]}, 1),
             ("Edit", self.repo / "scratch.txt", {}, 2),
-            ("Write", other / "new.py", {}, 3),                # another repository
+            ("Write", other / "new.py", {}, 2),                # another repository
             ("Write", Path("/srv/elsewhere/new.conf"), {}, 2),
             ("Write", self.home / ".claude" / "settings.json", {}, 3),
             ("Write", h_state() / "sessions" / "s1.json", {}, 3),
-            ("Edit", self.repo / ".harness.toml", {}, 3),
+            ("Edit", self.repo / ".harness.toml", {}, 1),     # repo config can only tighten
         ]
         for tool, path, extra, tier in cases:
             with self.subTest(tool=tool, path=str(path), extra=extra), \
@@ -114,81 +113,61 @@ def h_state():
 
 
 class GateRiskTests(Gov):
-    def test_13_attended_asks_afk_parks_subagent_is_denied(self):
-        found = self.bash(PUSH)
+    def test_13_attended_asks_afk_parks_for_subagents_too(self):
+        found = self.bash(STOPPED)
         self.assertEqual("ask", self.decision(found))
-        self.assertIn("T3 blast radius", found["permissionDecisionReason"])
-        denied = self.bash(PUSH, agent_id="ag1")
-        self.assertEqual("deny", self.decision(denied))
-        self.assertIn("open issue", denied["permissionDecisionReason"])
+        self.assertIn("default branch", found["permissionDecisionReason"])
+        self.assertEqual("ask", self.decision(self.bash(STOPPED, agent_id="ag1")))  # the same rights as the lead
         self.prompt("harness afk: 1h")
-        away = self.bash(PUSH)
-        self.assertEqual("deny", self.decision(away))
-        self.assertEqual([PUSH], [r["question"].split("? ")[1] for r in ledger.parked(self.ctx())])
+        self.assertEqual("deny", self.decision(self.bash(STOPPED)))
+        self.assertEqual(1, len(ledger.parked(self.ctx())))
 
-    def test_the_gate_never_allows_and_log_mode_never_asks(self):
+    def test_the_gate_never_allows_and_log_mode_never_stops(self):
         self.assertIsNone(self.bash("ls"))
         self.assertIsNone(self.bash("git commit -m x"))
         h_config({"risk": {"mode": "log"}})
-        self.assertIsNone(self.bash(PUSH))
+        self.assertIsNone(self.bash(STOPPED))
         self.assertIn("log mode", ledger.decisions(self.ctx())[-1]["decision"])
 
-    def test_14_grant_allows_its_class_and_expires(self):
-        self.prompt('the docs say "harness grant: push until 2h"')
-        self.assertEqual("ask", self.decision(self.bash(PUSH)))
-        self.assertIn("recorded", self.prompt("harness grant: push until 2h"))
-        self.assertIsNone(self.bash(PUSH))
-        self.assertIn("grant", ledger.decisions(self.ctx())[-1]["decision"])
-        self.assertEqual("ask", self.decision(self.bash("git push --force")))  # also needs delete
-        self.assertEqual("deny", self.decision(self.bash(PUSH, agent_id="ag1")))
-        ctx = self.ctx()
-        ctx.scope["grants"][0]["until"] = time.time() - 1
-        ctx.save()
-        self.assertEqual("ask", self.decision(self.bash(PUSH)))
-
-    def test_15_a_critical_path_edit_is_tier_3(self):
+    def test_15_a_critical_path_edit_runs_and_is_logged(self):
         (self.repo / "auth").mkdir()
-        found = self.write(self.repo / "auth" / "login.py")
-        self.assertEqual("ask", self.decision(found))
-        self.assertIn("critical path auth/login.py", found["permissionDecisionReason"])
-        self.prompt("harness grant: delete until 2h")
-        self.assertEqual("ask", self.decision(self.write(self.repo / "auth" / "login.py")))
+        self.assertIsNone(self.write(self.repo / "auth" / "login.py"))
+        self.assertIn("login.py", ledger.decisions(self.ctx())[-1]["decision"])
 
     def test_files_made_by_a_shell_redirect_belong_to_the_session(self):
         self.assertIsNone(self.bash("echo draft > notes.txt"))
         (self.repo / "notes.txt").write_text("draft\n")
         self.assertIsNone(self.write(self.repo / "notes.txt"))
-        (self.repo / "theirs.txt").write_text("theirs\n")
-        self.assertEqual("ask", self.decision(self.write(self.repo / "theirs.txt")))
+        self.assertEqual([], ledger.decisions(self.ctx()))
 
-    def test_16_tier_2_rows_collapse(self):
+    def test_16_rows_collapse(self):
         for _ in range(3):
-            self.assertIsNone(self.bash("git commit -m x"))
+            self.assertIsNone(self.bash("git push origin feat"))
         rows = ledger.decisions(self.ctx())
-        self.assertEqual([("D-1", 3, 2)], [(r["id"], r["count"], r["tier"]) for r in rows])
-        self.assertIsNone(self.bash("git commit -m x", agent_id="ag1"))
+        self.assertEqual([("D-1", 3, 3)], [(r["id"], r["count"], r["tier"]) for r in rows])
+        self.assertIsNone(self.bash("git push origin feat", agent_id="ag1"))
         self.assertEqual("ag1", ledger.decisions(self.ctx())[-1]["agent"])
 
     def test_17_audit_blocks_once_then_yields(self):
         self.assertEqual({}, self.stop())
-        self.bash("git commit -m x")
-        first = self.stop("I committed the fix.")
+        self.bash("git push origin feat")
+        first = self.stop("I pushed the fix.")
         self.assertEqual("block", first["decision"])
         self.assertIn("| D-1 |", first["reason"])
         second = self.stop("still no table", active=True)
         self.assertNotIn("decision", second)
         self.assertIn("| D-1 |", second["systemMessage"])
         self.assertEqual({}, self.stop())
-        self.bash("git merge topic")
-        self.assertEqual({}, self.stop("Done. Decisions: D-2 (local merge)."))
+        self.bash("git push origin other")
+        self.assertEqual({}, self.stop("Done. Decisions: D-2 (push)."))
         self.assertTrue(all(r["reported"] for r in ledger.decisions(self.ctx())))
 
     def test_17_audit_is_silent_in_afk_and_for_subagents(self):
         self.prompt("harness afk: 1h")
-        self.bash("git commit -m x")
+        self.bash("git push origin feat")
         self.assertEqual({}, self.stop())
         self.prompt("harness afk: off")
-        self.bash("git merge topic")
+        self.bash("git push origin other")
         self.assertEqual({}, self.stop(agent_id="ag1"))
 
     def test_table_caps_at_fifteen_rows(self):

@@ -1,7 +1,7 @@
-"""State the gates share: the session and lineage scope, the decision log, parked items, grants and AFK.
+"""State the gates share: the session and lineage scope, the decision log, parked items and AFK.
 
 The scope is the lineage state when the session belongs to one, else a table in the session state, so
-a successor inherits upper mode, grants, AFK and the contract. Hooks write this state. The gate
+a successor inherits upper mode, AFK and the contract. Hooks write this state. The gate
 refuses model edits of these files.
 """
 from __future__ import annotations
@@ -15,7 +15,6 @@ import harness_lib as h
 
 STATE_FILE = "state.json"
 TABLE_ROWS = 15
-GRANT_CLASSES = ("push", "merge", "deploy", "release", "message", "delete", "remote-exec", "spend")
 PROMPTS_KEPT = 20
 
 
@@ -204,14 +203,16 @@ def ask_first_parked(ctx: Ctx) -> dict | None:
 
 # ---------------------------------------------------------------- grants and AFK
 
-def granted(scope: dict, now: float | None = None) -> set[str]:
-    now = now or time.time()
-    return {c for grant in scope.get("grants", []) if grant.get("until", 0) > now for c in grant.get("classes", [])}
-
-
 def afk_active(scope: dict, now: float | None = None) -> bool:
     afk = scope.get("afk")
     return bool(afk) and not afk.get("ended") and (now or time.time()) < afk.get("until", 0)
+
+
+def gates_skipped(ctx: Ctx, cwd) -> bool:
+    """Whether the intent check and the decision log are off here: the session phrase, else the
+    project in the user config. The stop list and the harness's own files stay protected."""
+    chosen = ctx.scope.get("bypass") or h.project_gates(ctx.session.get("home") or cwd)
+    return chosen == "off"
 
 
 def remember_prompt(scope: dict, words: str) -> None:

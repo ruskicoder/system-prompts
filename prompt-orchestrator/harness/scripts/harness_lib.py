@@ -42,7 +42,9 @@ GOVERNANCE = {
     "intent": {"mode": "enforce", "max_scope_entries": 8, "affirmatives": []},
     "afk": {"max_hours": 12, "clarify_tier": "lead", "clarify_frontier": False, "clarify_max_runs": 3},
     "focus": {"enabled": True},
+    "bypass": {"off_keeps_rotation": True},
 }
+GATE_CHOICES = ("off", "on")
 
 def _lower(value, base):
     return value if 0 < value < base else base
@@ -72,6 +74,7 @@ TIGHTEN = {
     "intent": {"mode": _only("enforce"), "max_scope_entries": _lower},
     "afk": {"max_hours": _lower, "clarify_max_runs": lambda v, b: max(0, min(v, b))},
     "focus": {},
+    "bypass": {},
 }
 KILL_SWITCH = "PO_HARNESS_GATES"
 
@@ -153,6 +156,8 @@ def toml_value(value) -> str:
         return str(value)
     if isinstance(value, (list, tuple)):
         return "[" + ", ".join(toml_value(v) for v in value) + "]"
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{toml_key(k)} = {toml_value(v)}" for k, v in value.items()) + "}"
     return json.dumps(str(value))
 
 
@@ -160,12 +165,17 @@ def toml_key(key) -> str:
     return key if re.fullmatch(r"[A-Za-z0-9_-]+", str(key)) else json.dumps(str(key))
 
 
-def dump_toml(data: dict) -> str:
-    """Write the flat-plus-one-level-tables TOML the harness config uses."""
+def dump_toml(data: dict, prefix: str = "") -> str:
+    """Write the TOML the harness config uses: scalars, then tables, nested as deep as they go."""
     lines = [f"{toml_key(k)} = {toml_value(v)}" for k, v in data.items() if not isinstance(v, dict)]
     for key, table in data.items():
         if isinstance(table, dict):
-            lines += ["", f"[{toml_key(key)}]"] + [f"{toml_key(k)} = {toml_value(v)}" for k, v in table.items()]
+            name = prefix + toml_key(key)
+            if not table or any(not isinstance(v, dict) for v in table.values()):
+                lines += ["", f"[{name}]"]
+            body = dump_toml(table, name + ".").rstrip("\n")
+            if body:
+                lines.append(body)
     return "\n".join(lines) + "\n"
 
 
@@ -338,15 +348,28 @@ def own_words(text: str) -> str:
     return QUOTED_RE.sub(" ", text or "")
 
 
+# "spin up a single Fable subagent", "use one Fable reviewer", "spawn an agent on Fable".
+FABLE_RE = re.compile(r"\b(?:spin\s+up|spawn|run|use|start|launch|call|dispatch|fire\s+up|bring\s+(?:in|up))\s+"
+                      r"(?:(?:a|an|one|single|the|another|new|fresh)\s+){0,3}"
+                      r"(?:(?:sub-?agent|agent|planner|reviewer)\s+(?:on|with|using)\s+)?fable\b")
+
+
+def asks(text: str, start: int, end: int) -> bool:
+    """Whether the sentence around a match is a question."""
+    tail = re.search(r"[.!?\n]", text[end:])
+    return bool(tail) and tail.group(0) == "?"
+
+
 def is_fable_command(text: str, phrases=DEFAULT_FABLE_PHRASES) -> bool:
     low = own_words(text).lower()
+    found = [m.span() for m in FABLE_RE.finditer(low)]
     for phrase in phrases:
-        start = low.find(phrase)
-        while start != -1:
-            if not NEGATION_RE.search(low[max(0, start - 40):start]):
-                return True
-            start = low.find(phrase, start + 1)
-    return False
+        position = low.find(phrase)
+        while position != -1:
+            found.append((position, position + len(phrase)))
+            position = low.find(phrase, position + 1)
+    return any(not NEGATION_RE.search(low[max(0, start - 40):start]) and not asks(low, start, end)
+               for start, end in found)
 
 
 # ---------------------------------------------------------------- session state
@@ -475,8 +498,35 @@ def git_root(path) -> Path | None:
     """Nearest folder upward that holds `.git` (a folder, or a file in a linked worktree)."""
     here = Path(path)
     for folder in (here, *here.parents):
-        if (folder / ".git").exists():
+        if os.path.exists(folder / ".git"):  # False, not an error, for a folder this user may not read
             return folder
+    return None
+
+
+def common_dir(root: Path) -> Path:
+    """The repository a worktree belongs to, so its worktrees compare equal."""
+    dot = root / ".git"
+    if os.path.isfile(dot):
+        try:
+            gitdir = dot.read_text(encoding="utf-8").split("gitdir:", 1)[1].strip()
+        except (OSError, IndexError):
+            return dot
+        return Path(os.path.realpath(root / gitdir)).parent.parent
+    return Path(os.path.realpath(dot))
+
+
+def project_gates(folder) -> str | None:
+    """`[projects."<git root>"] gates` from the user config. A repo file cannot set this."""
+    projects = user_config().get("projects")
+    if not isinstance(projects, dict) or not folder:
+        return None
+    here = Path(os.path.realpath(folder))
+    root = git_root(here) or here
+    names = {os.path.realpath(root), os.path.realpath(common_dir(root).parent)}  # a worktree follows its repository
+    for key, value in projects.items():
+        chosen = value.get("gates") if isinstance(value, dict) else None
+        if chosen in GATE_CHOICES and os.path.realpath(os.path.expanduser(key)) in names:
+            return chosen
     return None
 
 

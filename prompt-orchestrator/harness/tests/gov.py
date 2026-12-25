@@ -14,6 +14,8 @@ import ledger  # noqa: E402  (on sys.path through test_harness)
 import rotation  # noqa: E402
 
 WINDOW = 200_000
+WORK = "python3 build.py"  # neither a read nor a save: blocked while a session rotates
+STOPPED = "git push --force origin main"  # on the catastrophic list
 
 
 class Gov(TempHome):

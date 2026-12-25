@@ -4,7 +4,7 @@
 `mode_hook.py start [--provider claude|codex]` prints the mode tag at session start.
 `mode_hook.py prompt` prints a tag only when the mode changed, when the user gave a Fable
 command (with the quota line the lead must show), or when the user switched the session profile.
-For Claude Code the same hook reads the `harness ...:` phrases (role, takeover, rotate, AFK, grant,
+For Claude Code the same hook reads the `harness ...:` phrases (role, takeover, rotate, AFK, bypass,
 intent off), confirms the intent contract from the user's reply, replays parked items after AFK and
 re-injects the charter after a compaction. Plain stdout from these hooks reaches the model as context.
 """
@@ -27,9 +27,9 @@ ROLE_RE = re.compile(r"harness role:[ \t]*([^\n]{1,80})", re.I)
 ROTATE_RE = re.compile(r"harness rotate:[ \t]*(now|defer|off|upper|normal)\b", re.I)
 UPPER_RE = re.compile(r"\b(?:work|working|run|running|go|going|keep going|continue)\b[^.\n]{0,40}?\bupper limit\b", re.I)
 AFK_RE = re.compile(r"harness afk:[ \t]*([^\n]*)", re.I)
-GRANT_RE = re.compile(r"harness grant:[ \t]*([a-z ,-]+?)[ \t]+until[ \t]+(\d{1,2}:\d{2}|\d+(?:\.\d+)?[ \t]*h)\b", re.I)
 INTENT_OFF_RE = re.compile(r"harness intent:[ \t]*off\b", re.I)
-PHRASE_RE = re.compile(r"harness (?:role|takeover|rotate|afk|grant|intent|profile):[^\n]*", re.I)
+BYPASS_RE = re.compile(r"harness bypass:[ \t]*(off|on)\b", re.I)
+PHRASE_RE = re.compile(r"harness (?:role|takeover|rotate|afk|intent|bypass|profile):[^\n]*", re.I)
 # A takeover line is machine-passed, so tagged wrappers stay. Peer and system messages do not count.
 UNTRUSTED_RE = re.compile(r"```.*?```|^[ \t]*>.*?$|<(cross-session-message|task-notification|system-reminder|"
                           r"teammate-message)\b[^>]*>.*?</\1>", re.S | re.M)
@@ -151,24 +151,6 @@ def afk_phrase(ctx: ledger.Ctx, words: str, cwd) -> str:
             f"parked. Add a question with {rotation.ctl()} park --session {ctx.sid} --question \"...\".]")
 
 
-def grant_phrase(ctx: ledger.Ctx, words: str, cwd) -> str:
-    match = GRANT_RE.search(words)
-    if not match:
-        return ""
-    names = [n for n in re.split(r"[,\s]+", match.group(1).lower()) if n and n != "and"]
-    classes = [n for n in names if n in ledger.GRANT_CLASSES]
-    now = time.time()
-    end = until(match.group(2), now)
-    if not classes or end is None:
-        return f"[harness grant: nothing recorded. Classes are {', '.join(ledger.GRANT_CLASSES)}.]"
-    end = min(end, now + h.table("afk", cwd)["max_hours"] * 3600)
-    ctx.scope["grants"] = [g for g in ctx.scope.get("grants", []) if g.get("until", 0) > now] \
-        + [{"classes": classes, "until": end}]
-    ignored = sorted(set(names) - set(classes))
-    return (f"[harness grant recorded: {', '.join(classes)} until {clock_text(end)}."
-            + (f" Unknown: {', '.join(ignored)}." if ignored else "") + "]")
-
-
 def replay(ctx: ledger.Ctx) -> str:
     """Once, after AFK ends: the table of what ran and the first parked item."""
     afk = ctx.scope.get("afk")
@@ -250,17 +232,20 @@ def governance_prompt(ctx: ledger.Ctx, data: dict, prompt: str) -> list[str]:
             out.append("[harness: this session started before the new gates were installed, so they stay off here. "
                        "Type 'harness role: <name>' to opt in.]")
         return out
-    if cfg["enabled"]:
+    choice = BYPASS_RE.search(words)
+    if choice:
+        ctx.scope["bypass"] = choice.group(1).lower()
+        out.append(f"[harness: gates '{ctx.scope['bypass']}' for this session and its successors. The stop list stays.]")
+    if rotation.enabled(ctx, cwd):
         out += rotation_phrases(ctx, words, cfg)
     out.append(afk_phrase(ctx, words, cwd))
-    out.append(grant_phrase(ctx, words, cwd))
     if INTENT_OFF_RE.search(words):
         ctx.scope["intent_off"] = True
         out.append("[harness intent: off for this work.]")
     out += user_reply(ctx, words, cwd)
     out.append(focus_reminder(ctx, words, cwd))
     out.append(replay(ctx))
-    if cfg["enabled"]:
+    if rotation.enabled(ctx, cwd):
         st = rotation.state(ctx, data, cfg)
         if rotation.handed_over(ctx) or st["blocked"]:
             out.append(f"[{rotation.blocked_reason(ctx, st)}]")
