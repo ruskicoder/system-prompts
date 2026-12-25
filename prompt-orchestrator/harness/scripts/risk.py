@@ -23,6 +23,7 @@ from risk_rules import (
     SCRIPT_RUNNERS, SHIP_TARGET_RE, TEST_SCRIPT_RE, RELEASE_RE, DEPLOY_RE, MIGRATION_RE, DB_CLIENTS, DB_WRITE_RE,
     HOOK_SCRIPT_RE, STATE_IMPORT_RE, FETCHED_SCRIPT_RE, GIT_READ, FORGE_READ, FORGE_DEPLOY, READ_TOOLS,
     INTERNAL_TOOLS, TIMER_TOOLS, READ_WORDS, CLASS_WORDS, BROWSER_SERVERS, DOCKER_READ,
+    ASSIGNMENT_RE, VARIABLE_RE, MKTEMP_RE, DECLARING,
 )
 from shellparse import (HEREDOC_RE, has_flag, plain, split_segments, substitutions, tokenize,
                         without_values)
@@ -243,6 +244,10 @@ def ignored_verdict(v: Verdict, path: Path, rel: str, mode: str, mine: bool) -> 
 def path_verdict(raw: str, env: Env, mode: str) -> Verdict:
     """mode is create, edit, overwrite or delete."""
     path = resolve(raw, env.cwd)
+    if "$" in str(path):  # no value in this command: careful, and no claim about the scope
+        if mode == "delete":
+            return command_verdict("local", {"delete"}, target=f"delete {raw} (unresolved variable)")
+        return make(rev=1, reach=1, target=f"{mode} {raw} (unresolved variable)", undo="check the target")
     place, root = locate(path, env)
     exists = os.path.lexists(path)
     mine = str(path) in env.created
@@ -389,6 +394,8 @@ def git_verdict(args: list[str], env: Env) -> Verdict:
          "local": lambda: local_write(target, "git reflog, then git reset", classes={"git"}),
          "discard": lambda: command_verdict("local", {"delete"}, target=target),
          "commit": lambda: make(out=1, classes={"commit"}, target=target, undo="git reset --soft HEAD~1")}[effect]()
+    if "$" in str(cwd):
+        v.factors["reach"] = 1
     if root and locate(root, env)[0] not in ("own", "scratch"):
         v.factors.update(reach=max(v.factors["reach"], 1), scope=2)
     return v
@@ -709,7 +716,24 @@ def bash_verdict(command: str, env: Env, depth: int = 0) -> Verdict:
     except ValueError:
         return combine([*nested, unknown(command[:160], env)])
     verdicts, cwd = list(nested), env.cwd
+    scratch = os.path.join(tempfile.gettempdir(), "harness-mktemp-")
+    made = {name: scratch + name for name in MKTEMP_RE.findall(command)}
+    values = dict(made)
+
+    def filled(text: str) -> str:
+        return VARIABLE_RE.sub(lambda m: values.get(m.group(1) or m.group(2), m.group(0)), text)
+
     for parts, redirects, piped in split_segments(tokens):
+        declared = parts[1:] if parts[:1] and parts[0] in DECLARING else parts
+        assigned = [ASSIGNMENT_RE.fullmatch(p) for p in declared]
+        if assigned and all(assigned):  # the shell keeps these for the commands that follow
+            for name, value in (m.groups() for m in assigned):
+                if name not in made:
+                    values[name] = filled(value)
+                    if "SUB" in value:  # the output of another command: unknown
+                        del values[name]
+        parts = [filled(p) for p in parts]
+        redirects = [(append, filled(target)) for append, target in redirects]
         here = replace(env, cwd=cwd)
         verdict = word_verdict(parts, here, piped, depth)
         written = [path_verdict(target, here, "edit" if append else "overwrite")

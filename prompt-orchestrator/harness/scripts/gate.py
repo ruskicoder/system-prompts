@@ -109,15 +109,18 @@ def back_up(ctx: ledger.Ctx, verdict) -> bool:
 def rotation_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict, cfg: dict):
     """(answer or None, context line, whether the call is settled)."""
     rot = ctx.rot
-    if rot.get("start_id") and rotation.tool_failed(data.get("transcript_path"), rot["start_id"]):
-        rot.pop("start_id")
-        rot.pop("handed_over", None)
+    rotation.forget_failed_start(ctx, data.get("transcript_path"))
     st = rotation.state(ctx, data, cfg)
-    if rotation.is_successor_start(tool, tool_input, cfg):
+    if rotation.is_successor_start(tool, tool_input, cfg, ctx, st["blocked"] or rotation.handed_over(ctx)):
         problem = rotation.start_problem(ctx, tool_input)
         if problem:
             return answer("deny", f"harness rotation: {problem}"), "", True
-        rot.update(handed_over=True, start_id=data.get("tool_use_id"))
+        rot["start_id"] = data.get("tool_use_id")
+        if rotation.starts_now(tool_input):
+            rot["handed_over"] = True
+        else:
+            rot["proposed"] = True
+            rot.pop("handed_over", None)
         if st["blocked"] and housekeeping.successor_start(ctx, tool_input):
             return answer("allow", "harness rotation: the successor start"), "", True
         return None, "", True
@@ -182,7 +185,7 @@ def risk_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict) -> dict 
     if tool == "AskUserQuestion" and afk and not agent:
         return answer("deny", f"harness AFK: the user is away. Record the question with {rotation.ctl()} park "
                               f"--session {ctx.sid} --question \"...\" and continue.")
-    contracted = bool(ctx.ldir) and icfg["mode"] != "off" and not scope.get("intent_off")
+    contracted = ctx.has_role and icfg["mode"] != "off" and not scope.get("intent_off")
     verdict = evaluate(ctx, data, tool, tool_input, intent.view(scope.get("contract")) if contracted else None)
     if not back_up(ctx, verdict):
         verdict.floor = 3

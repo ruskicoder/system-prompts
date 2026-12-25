@@ -93,3 +93,7 @@ CLASS_WORDS = {
 }
 BROWSER_SERVERS = words("Claude_Browser claude-in-chrome plugin_browser-use_browser-use computer-use")
 DOCKER_READ = words("ps images logs inspect version info stats top port history search")
+ASSIGNMENT_RE = re.compile(r"([A-Za-z_]\w*)=(.*)", re.S)
+VARIABLE_RE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
+MKTEMP_RE = re.compile(r"(?:\A|[\s;&|(])([A-Za-z_]\w*)=[\"']?\$\(\s*mktemp\b")
+DECLARING = words("export local declare readonly")

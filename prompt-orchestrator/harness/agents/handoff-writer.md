@@ -16,7 +16,7 @@ You turn the lead's notes into a handoff another session can act on.
 3. Mark every fact **verified** (checked in this session, with how) or **carried** (taken from an earlier summary or note and not re-checked). Carried facts are the next session's first checks. This maps to KNOWN (verified) and INFERRED or UNKNOWN (carried) in AGENT.md Stage 1.
 4. For a full handoff, start with a self-contained prompt the user can paste into a new session, including an instruction to scan the project first.
 5. Keep it short; link to files instead of copying them.
-6. For a rotation handover, the lead names the lineage folder. Draft the `In flight`, `Waiting on the user`, `Claims` and `Verify first` sections. Write claims as `verified: <claim> | evidence: <command and result>` or `carried: <claim> | source: <where>`, with at least one verify step per carried claim. The harness writes the mechanical block, so leave the block out.
+6. For a rotation handover, the lead names the lineage folder. Draft the `In flight`, `Waiting on the user`, `Claims` and `Verify first` sections. End a checked claim with `Verified by <command and result>.` and an unchecked claim with `Carried from <where>.`, with at least one verify step per carried claim. The harness writes the mechanical block, so leave the block out.
 
 Return the text only. Do not edit files.
 

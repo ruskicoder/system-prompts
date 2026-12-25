@@ -43,6 +43,14 @@ class Ctx:
         return json.dumps([self.session, self.lineage], sort_keys=True, default=str)
 
     @property
+    def has_role(self) -> bool:
+        """A lineage the user named. One made by a snapshot alone brings no contract or role rules."""
+        if not self.ldir:
+            return False
+        made_by_snapshot = re.fullmatch(r"session .{1,8}", str(self.lineage.get("role", "")))  # older state
+        return not self.lineage.get("auto", bool(made_by_snapshot))
+
+    @property
     def scope(self) -> dict:
         return self.lineage if self.ldir else self.session.setdefault("scope", {})
 

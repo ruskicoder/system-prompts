@@ -28,6 +28,9 @@ SNAPSHOT_MAX_AGE = 30 * 60
 PROMPT_MAX = 600
 INJECT_MAX = 9000
 STOP_CONTINUATIONS = 2
+INITIATIONS = (None, "user_asked", "own_initiative", "offer")
+ELSEWHERE_KEYS = ("host", "cwd", "environment", "preset", "repository", "permission_mode", "source_branch",
+                  "branch_name")
 VERIFY_ATTEMPTS = 3
 TAIL_SIZES = (512 * 1024, 4 * 1024 * 1024, 16 * 1024 * 1024)
 MARK_OPEN, MARK_CLOSE = "<!-- harness:mechanical -->", "<!-- /harness:mechanical -->"
@@ -68,7 +71,8 @@ TODO
 TODO
 
 ## Claims
-TODO one bullet per claim as `verified: <claim> | evidence: <command and result>` or `carried: <claim> | source: <where>`
+TODO one bullet per claim. End a checked claim with `Verified by <command and result>.` and an unchecked
+one with `Carried from <where>.`, or write none
 
 ## Verify first
 TODO numbered checks the successor runs before other work, at least one per carried claim, or none
@@ -173,7 +177,7 @@ def state(ctx: ledger.Ctx, data: dict, cfg: dict) -> dict:
     tokens, model = context_usage(data.get("transcript_path") or ctx.session.get("transcript"))
     window = window_size(ctx, data, cfg, model)
     pct = 100 * tokens / window if tokens else None
-    warns, block = levels(cfg, ctx.scope, ctx.rot, bool(ctx.ldir))
+    warns, block = levels(cfg, ctx.scope, ctx.rot, ctx.has_role)
     return {"tokens": tokens, "window": window, "pct": pct, "warns": warns, "block": block,
             "blocked": bool(ctx.rot.get("now")) or (pct is not None and pct >= block)}
 
@@ -252,13 +256,17 @@ def steps(ctx: ledger.Ctx) -> str:
     return (f"Rotate now. Run each command alone, exactly as written, with no pipe or redirect.\n"
             f"1. {ctl()} rotate snapshot --session {ctx.sid}\n"
             f"2. Read charter.md and the handover file in {folder} with the Read tool, then fill their TODO parts "
-            "with Write or Edit.\n"
+            "with Write or Edit. Write short sentences that name the subject, and keep a colon for the end of a "
+            "line.\n"
             f"3. {ctl()} rotate check --session {ctx.sid}\n"
             "4. Call mcp__ccd_session__start_session (load it with ToolSearch) with initiation \"user_asked\", "
             f"context \"fresh\", use_worktree false, title \"Rotation successor\", prompt \"{line}\" and "
             f"background \"{SUCCESSOR_BACKGROUND}\"\n"
-            f"Where that tool is missing or refuses, end your reply with `{line}` on its own line and ask the user "
-            "to paste it into a new session.")
+            "If the app refuses \"user_asked\" because a message or an automated event started this turn, call "
+            "again with initiation \"own_initiative\" and the same values. The user's click on the card starts "
+            "the successor.\n"
+            f"Then, or where the tool is missing or refuses both, end your reply with `{line}` on its own line, so "
+            "the user can paste it into a new session.")
 
 
 def blocked_reason(ctx: ledger.Ctx, st: dict | None) -> str:
@@ -287,27 +295,43 @@ def allowed_when_blocked(tool: str, tool_input: dict, ctx: ledger.Ctx, cfg: dict
     return tool in cfg["handover_tools"] and tool not in cfg["takeover_gate_tools"]
 
 
-def is_successor_start(tool: str, tool_input: dict, cfg: dict) -> bool:
-    return tool in cfg["takeover_gate_tools"] and "harness takeover:" in str(tool_input.get("prompt", ""))
+def is_successor_start(tool: str, tool_input: dict, cfg: dict, ctx: ledger.Ctx, rotating: bool) -> bool:
+    """A start that carries the takeover line, the follow-up of a card this session proposed, or, while
+    rotating, an offer card (which takes a title alone)."""
+    if tool not in cfg["takeover_gate_tools"]:
+        return False
+    if "harness takeover:" in str(tool_input.get("prompt", "")):
+        return True
+    if tool_input.get("proposal_id"):
+        return bool(ctx.rot.get("proposed"))
+    return rotating and tool_input.get("initiation") == "offer" and not tool_input.get("prompt")
+
+
+def starts_now(tool_input: dict) -> bool:
+    """`user_asked` starts at once. A proposal waits for the user, so it retires nothing yet."""
+    return not tool_input.get("proposal_id") and tool_input.get("initiation") in (None, "user_asked")
 
 
 def start_problem(ctx: ledger.Ctx, tool_input: dict) -> str:
     if not ctx.ldir:
         return "Run rotate snapshot first."
-    prompt, background = str(tool_input.get("prompt", "")), str(tool_input.get("background", ""))
-    if not has_takeover_line(prompt, ctx.lineage["id"]):
-        return f"The prompt must hold the line `{takeover_line(ctx.lineage['id'])}`."
-    if len(prompt) >= PROMPT_MAX or len(background) >= PROMPT_MAX:
-        return f"Keep prompt and background under {PROMPT_MAX} characters. The handover file carries the context."
-    elsewhere = [k for k in ("host", "cwd", "environment", "preset", "repository", "permission_mode")
-                 if tool_input.get(k)]
+    prompt, background = str(tool_input.get("prompt", "")).strip(), str(tool_input.get("background", ""))
+    line = takeover_line(ctx.lineage["id"])
+    brief_follows = tool_input.get("proposal_id") or tool_input.get("initiation") == "offer"
+    if tool_input.get("initiation") not in INITIATIONS:
+        return "Use initiation \"user_asked\", or \"own_initiative\" when the app refuses that."
+    if prompt != line and (prompt or not brief_follows):
+        return f"The prompt is the line `{line}` and nothing else. The handover file carries the context."
+    if len(background) >= PROMPT_MAX:
+        return f"Keep the background under {PROMPT_MAX} characters."
+    elsewhere = [k for k in ELSEWHERE_KEYS if tool_input.get(k)]
     if tool_input.get("target") not in (None, "local") or elsewhere:
         return ("The successor starts on this machine, in this folder and permission mode. Leave out "
                 + ", ".join(["target", *elsewhere]) + ".")
+    if tool_input.get("use_worktree"):
+        return "The successor shares this checkout. Set use_worktree false."
     if tool_input.get("context") == "fork":
         return "A fork copies the whole conversation. Use context \"fresh\"."
-    if tool_input.get("initiation") not in (None, "user_asked"):
-        return "Use initiation \"user_asked\" so the successor starts without a click."
     if ctx.lineage.get("holder") == ctx.sid:
         problems = check(ctx)
         if problems:
@@ -317,7 +341,7 @@ def start_problem(ctx: ledger.Ctx, tool_input: dict) -> str:
 
 # ---------------------------------------------------------------- lineage
 
-def new_lineage(ctx: ledger.Ctx, role: str, cwd=None) -> str:
+def new_lineage(ctx: ledger.Ctx, role: str, cwd=None, auto: bool = False) -> str:
     base = ledger.lineage_base(cwd)
     stem, number = ledger.slug(role), 1
     while True:
@@ -329,7 +353,7 @@ def new_lineage(ctx: ledger.Ctx, role: str, cwd=None) -> str:
             number += 1
     folder = base / name
     (folder / "charter.md").write_text(CHARTER_STUB.format(role=role), encoding="utf-8")
-    ctx.join(folder, {"id": name, "role": role, "seq": 1, "holder": ctx.sid, "holders": [ctx.sid]})
+    ctx.join(folder, {"id": name, "role": role, "auto": auto, "seq": 1, "holder": ctx.sid, "holders": [ctx.sid]})
     return name
 
 
@@ -453,7 +477,7 @@ def mechanical(ctx: ledger.Ctx, repo: dict, scan: dict, tokens, window, charter_
 def snapshot(ctx: ledger.Ctx) -> Path:
     cwd = ctx.session.get("cwd") or os.getcwd()
     if not ctx.ldir:
-        new_lineage(ctx, f"session {ctx.sid[:8]}", cwd)
+        new_lineage(ctx, f"session {ctx.sid[:8]}", cwd, auto=True)
     if ctx.lineage.get("holder") != ctx.sid:
         raise ValueError(f"session {ctx.sid} is not the holder of lineage {ctx.lineage['id']}")
     charter = ctx.ldir / "charter.md"
@@ -488,18 +512,18 @@ def read_first(charter: str, cwd) -> list[Path]:
 
 
 def claim_problems(body: str) -> tuple[list[str], int]:
+    """A claim ends in `Verified by <evidence>.` or `Carried from <source>.`, so it reads as prose."""
     problems, carried = [], 0
     for line in re.findall(r"(?m)^\s*(?:[-*]|\d+[.)])\s+(.+)$", body):
         plain = line.replace("*", "").strip()
-        kind = plain.split(":", 1)[0].split()[0].lower() if plain else ""
-        if kind == "verified":
-            if not re.search(r"evidence:\s*\S", plain, re.I):
-                problems.append(f"verified claim without evidence: {plain[:60]}")
-        elif kind == "carried":
+        if re.search(r"\bcarried from\b|\Acarried\b", plain, re.I):
             carried += 1
-            if not re.search(r"source:\s*\S", plain, re.I):
+            if not re.search(r"\bcarried from\s+\S|source:\s*\S", plain, re.I):
                 problems.append(f"carried claim without source: {plain[:60]}")
-        elif plain.lower() != "none":
+        elif re.search(r"\bverified\b", plain, re.I):
+            if not re.search(r"\bverified (?:by|with|in)\s+\S|evidence:\s*\S", plain, re.I):
+                problems.append(f"verified claim without evidence: {plain[:60]}")
+        elif plain.lower().rstrip(".") != "none":
             problems.append(f"claim is neither verified nor carried: {plain[:60]}")
     return problems, carried
 
@@ -640,19 +664,25 @@ def verify(ctx: ledger.Ctx) -> tuple[bool, list[str]]:
 
 # ---------------------------------------------------------------- stop
 
+def forget_failed_start(ctx: ledger.Ctx, transcript) -> None:
+    rot = ctx.rot
+    if rot.get("start_id") and tool_failed(transcript, rot["start_id"]):
+        for key in ("start_id", "handed_over", "proposed"):
+            rot.pop(key, None)
+
+
 def stop_block(ctx: ledger.Ctx, data: dict, cfg: dict) -> str:
     """The autorotate push: a reason to continue, at most twice per turn, or empty to let the turn end."""
     rot = ctx.rot
-    if rot.get("start_id") and tool_failed(data.get("transcript_path"), rot["start_id"]):
-        rot.pop("start_id")
-        rot.pop("handed_over", None)
+    forget_failed_start(ctx, data.get("transcript_path"))
     if rot.get("yielded") or handed_over(ctx):
         return ""
     st = state(ctx, data, cfg)
     if not st["blocked"]:
         return ""
     reply = str(data.get("last_assistant_message") or "")
-    if ctx.ldir and has_takeover_line(reply, ctx.lineage["id"]) and not check(ctx):
+    proposed = rot.get("proposed")
+    if ctx.ldir and has_takeover_line(reply, ctx.lineage["id"]) and (proposed or not check(ctx)):
         rot["yielded"] = True
         return ""
     if not data.get("stop_hook_active"):
@@ -660,4 +690,7 @@ def stop_block(ctx: ledger.Ctx, data: dict, cfg: dict) -> str:
     if rot.get("continuations", 0) >= STOP_CONTINUATIONS:
         return ""
     rot["continuations"] = rot.get("continuations", 0) + 1
+    if proposed:
+        return ("harness rotation: the successor card waits for the user's click. Ask the user to click the card, "
+                f"and put `{takeover_line(ctx.lineage['id'])}` on its own line as the fallback.")
     return blocked_reason(ctx, st)
