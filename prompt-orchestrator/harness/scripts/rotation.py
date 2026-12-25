@@ -34,6 +34,8 @@ HANDOVER_SECTIONS = ("Mechanical", "In flight", "Waiting on the user", "Claims",
 PLACEHOLDER_RE = re.compile(r"(?m)^\s*(?:(?:[-*]|\d+[.)])\s*)?TODO\b")
 ITEM_RE = re.compile(r"(?m)^\s*(?:\d+[.)]|[-*])\s+\S")
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
+SUCCESSOR_BACKGROUND = ("Context rotation under the harness rule. The takeover hook injects the charter and the "
+                        "handover. Verify them before other work.")
 
 CHARTER_STUB = """# Charter: {role}
 
@@ -246,13 +248,14 @@ def has_takeover_line(text: str, lineage: str) -> bool:
 def steps(ctx: ledger.Ctx) -> str:
     folder = ctx.ldir.as_posix() if ctx.ldir else "the folder snapshot prints"
     line = takeover_line(ctx.lineage["id"]) if ctx.ldir else "the takeover line snapshot prints"
-    return (f"Rotate now:\n1. {ctl()} rotate snapshot --session {ctx.sid}\n"
-            f"2. Fill the TODO parts of charter.md and of the handover file in {folder}.\n"
-            f"3. {ctl()} rotate check --session {ctx.sid} (run snapshot again if check asks for it)\n"
+    return (f"Rotate now. Run each command alone, exactly as written, with no pipe or redirect.\n"
+            f"1. {ctl()} rotate snapshot --session {ctx.sid}\n"
+            f"2. Read charter.md and the handover file in {folder} with the Read tool, then fill their TODO parts "
+            "with Write or Edit.\n"
+            f"3. {ctl()} rotate check --session {ctx.sid}\n"
             "4. Call mcp__ccd_session__start_session (load it with ToolSearch) with initiation \"user_asked\", "
-            f"context \"fresh\", use_worktree false, title \"Rotation successor\", prompt \"{line}\" and background "
-            "\"Context rotation under the harness rule. The takeover hook injects the charter and the handover. "
-            "Verify them before other work.\"\n"
+            f"context \"fresh\", use_worktree false, title \"Rotation successor\", prompt \"{line}\" and "
+            f"background \"{SUCCESSOR_BACKGROUND}\"\n"
             f"Where that tool is missing or refuses, end your reply with `{line}` on its own line and ask the user "
             "to paste it into a new session.")
 
@@ -551,8 +554,9 @@ def injection(ctx: ledger.Ctx) -> str:
     path = handover_path(ctx, seq)
     parts = sections(read_text(path))
     head += (f" Takeover of handover {seq:03}. Stage verifying: spawn, write, message, timer and session-start "
-             f"tools are denied. Read {path.as_posix()} and each Read first path, run the Verify first steps, write "
-             f"one numbered result per step to {receipt_path(ctx).as_posix()}, then run "
+             f"tools are denied. Read {path.as_posix()} and each Read first path with the Read tool, run the Verify "
+             f"first steps, write one numbered result per step to {receipt_path(ctx).as_posix()} with the Write "
+             f"tool, then run "
              f"{ctl()} rotate verify --session {ctx.sid}]")
     text = "\n\n".join([head, "# Charter (verbatim)\n\n" + charter,
                         "## Verify first\n\n" + parts.get("Verify first", "none")])

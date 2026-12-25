@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """PreToolUse hook on tool calls: one process for rotation, blast radius and intent.
 
-The hook answers `deny` or `ask` and may add context. It never answers `allow`, so the user's own
-permission rules still apply. Silent when nothing applies.
+The hook answers `deny` or `ask` and may add context. It answers `allow` for the harness's own
+housekeeping alone (see housekeeping.py), so the user's permission rules apply to the other calls.
+Silent when nothing applies.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import time
 from pathlib import Path
 
 import harness_lib as h
+import housekeeping
 import intent
 import ledger
 import risk
@@ -114,6 +116,8 @@ def rotation_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict, cfg:
         if problem:
             return answer("deny", f"harness rotation: {problem}"), "", True
         rot.update(handed_over=True, start_id=data.get("tool_use_id"))
+        if st["blocked"] and housekeeping.successor_start(ctx, tool_input):
+            return answer("allow", "harness rotation: the successor start"), "", True
         return None, "", True
     if rotation.handed_over(ctx) or st["blocked"]:
         if rotation.allowed_when_blocked(tool, tool_input, ctx, cfg):
@@ -259,6 +263,10 @@ def main() -> int:
     with h.lock(sid):
         ctx = ledger.Ctx(sid)
         found = decide(ctx, data)
+        governed = ctx.ldir or not h.grace(ctx.session, data.get("transcript_path"))
+        if (governed and not data.get("agent_id") and not (found or {}).get("permissionDecision")
+                and housekeeping.approves(ctx, data["tool_name"], data.get("tool_input") or {})):
+            found = {**(found or {}), **answer("allow", "harness housekeeping")}
         ctx.save()
     if found:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **found}}))

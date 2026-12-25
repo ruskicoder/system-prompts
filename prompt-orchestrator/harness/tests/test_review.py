@@ -90,8 +90,8 @@ class ReviewTests(Gov):
                 self.prompt("harness afk: 1h")
             for path in targets:
                 with self.subTest(afk=afk, path=str(path)):
-                    self.assertIsNone(self.write(path))
-                    self.assertIsNone(self.gate("Edit", {"file_path": str(path)}))
+                    self.assertPasses(self.write(path))
+                    self.assertPasses(self.gate("Edit", {"file_path": str(path)}))
         self.assertEqual([], ledger.parked(self.ctx()))
 
     def test_r04_commits_and_tests_never_ask(self):

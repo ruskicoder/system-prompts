@@ -19,7 +19,7 @@ summary: "Install layout, runtime state, hook contracts and session flow."
 3. UserPromptSubmit: `mode_hook.py prompt` records a Fable command or a session profile, and prints a tag only on change.
 4. PreToolUse `Agent|Task`: `fable_gate.py` denies unauthorized frontier spawns and counts allowed ones.
 5. Stop and SubagentStop: `verify_gate.py` fingerprints the git tree and runs `verify` when it changed since the last pass.
-6. On PreToolUse, `gate.py` checks rotation, the verify stage of a successor, intent and blast radius, in that order. The hook answers `deny`, `ask` or added context, and does not answer `allow`.
+6. On PreToolUse, `gate.py` checks rotation, the verify stage of a successor, intent and blast radius, in that order. The hook answers `deny`, `ask` or added context, and answers `allow` for harness housekeeping alone (`housekeeping.py`).
 7. On Stop and SubagentStop, `audit_gate.py` pushes an unfinished rotation (at most 2 continuations per turn), blocks once for unreported decisions and records the intent-clarifier verdict.
 8. On UserPromptSubmit and SessionStart, `mode_hook.py` reads the `harness` phrases, confirms the contract, replays parked items, injects the takeover and re-injects the charter after a compaction.
 
@@ -57,5 +57,6 @@ Before an overwrite of a git-ignored file, the gate copies the old content to
 | Stop `decision: block` forces another turn; `systemMessage` shows as a notice outside the reply | 2.1.354 |
 | Subagent PreToolUse input carries `agent_id` with the parent's session id and transcript path | 2.1.354 |
 | `/compact` fires SessionStart with `source: compact` | 2.1.354 |
+| In `default` mode, `-p` refuses files outside the project and Bash commands that need approval; a PreToolUse `allow` lifts the refusal | 2.1.354 |
 
 The probes ran headless. The behaviour of `ask` in an interactive desktop session was not probed.

@@ -77,6 +77,13 @@ Limits:
 - Text that reaches another session through a file, such as `claude -p` reading a prompt from disk, can
   still carry a user-only phrase.
 
+The gate approves these calls without a permission prompt, and the user's permission rules keep the rest.
+
+- Read of the session's lineage folder, and Write or Edit of the charter, handover and receipt by the holder.
+- Read of the handover's `Read first` files during verify, except private files (credentials, key files and hidden folders under the home folder).
+- One plain `harnessctl.py rotate`, `intent`, `decide`, `park` or `parked` command for the session, with no chaining, redirect or expansion.
+- The successor start of a due rotation, in the printed form.
+
 ## Per-tool support
 
 | Tool | Agents | Overlay | Mode tag | Frontier gate | Verify gate | Quota source |

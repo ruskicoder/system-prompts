@@ -76,6 +76,10 @@ class Gov(TempHome):
     def decision(self, found):
         return (found or {}).get("permissionDecision")
 
+    def assertPasses(self, found, message=None):
+        """Not refused and not asked: silent, or approved as housekeeping."""
+        self.assertIn(self.decision(found), (None, "allow"), message)
+
     def prompt(self, text, sid=None, **extra):
         return self.hook("mode_hook.py", self.payload("UserPromptSubmit", sid, prompt=text, **extra), "prompt")
 
@@ -129,7 +133,7 @@ class Gov(TempHome):
         self.fill(folder)
         result = self.ctl("rotate", "check")
         self.assertEqual(0, result.returncode, result.stdout)
-        self.assertIsNone(self.gate("Read", {"file_path": str(folder / "charter.md")}))  # records the window
+        self.assertEqual("allow", self.decision(self.gate("Read", {"file_path": str(folder / "charter.md")})))  # records the window
         return folder
 
     def successor(self, sid="s2", lineage="orch", percent=10):

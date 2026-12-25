@@ -128,18 +128,18 @@ class HardBlockTests(Gov):
         self.assertEqual("deny", self.decision(self.bash(self.command("snapshot") + " && rm -rf .")))
         self.assertIsNone(self.gate("Read", {"file_path": str(self.repo / "src" / "a.py")}))
         self.assertIsNone(self.gate("ToolSearch", {"query": "select:start_session"}))
-        self.assertIsNone(self.bash(self.command("snapshot")))
+        self.assertPasses(self.bash(self.command("snapshot")))
         done = self.ctl("rotate", "snapshot")
         self.assertEqual(0, done.returncode, done.stderr)
         folder = self.ctx().ldir
         lineage = folder.name
         for name in ("charter.md", "001-handover.md"):
-            self.assertIsNone(self.write(folder / name), name)
+            self.assertPasses(self.write(folder / name), name)
         self.assertEqual("deny", self.decision(self.write(folder / "state.json")))
         start = {**START, "prompt": f"harness takeover: {lineage}"}
         self.assertIn("not ready", self.gate(START_TOOL, start)["permissionDecisionReason"])
         self.fill(folder)
-        self.assertIsNone(self.bash(self.command("check")))
+        self.assertPasses(self.bash(self.command("check")))
         result = self.ctl("rotate", "check")
         self.assertEqual(0, result.returncode, result.stdout)
         self.assertIsNone(self.gate(START_TOOL, start))
@@ -300,9 +300,9 @@ class HandoverTests(Gov):
         self.assertEqual(1, first.returncode)
         self.assertIn("not read yet", first.stdout)
         for file in (path, self.repo / "notes.md"):
-            self.assertIsNone(call("Read", {"file_path": str(file)}))
+            self.assertIn(call("Read", {"file_path": str(file)}), (None, "allow"))
         receipt = folder / "001-receipt.md"
-        self.assertIsNone(call("Write", {"file_path": str(receipt)}))
+        self.assertIn(call("Write", {"file_path": str(receipt)}), (None, "allow"))
         receipt.write_text("1. clean tree\n")
         done = self.ctl("rotate", "verify", sid="s2")
         self.assertEqual(0, done.returncode, done.stdout)
