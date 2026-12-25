@@ -9,6 +9,7 @@ from test_harness import SCRIPTS
 
 import rotation
 
+START_TOOL = "mcp__ccd_session__start_session"
 
 
 class Approval(Gov):
@@ -153,6 +154,29 @@ class ReadFirstTests(Approval):
         charter = folder / "charter.md"
         charter.write_text(charter.read_text() + f"- {added}\n")
         self.assertFalse(self.allowed(self.gate("Read", {"file_path": str(added)}, "s2", transcript=transcript)))
+
+
+class StartTests(Approval):
+    def start(self, **changes):
+        given = {"initiation": "user_asked", "context": "fresh", "use_worktree": False, "title": "Successor",
+                 "prompt": "harness takeover: orch", "background": rotation.SUCCESSOR_BACKGROUND, **changes}
+        return self.gate(START_TOOL, given)
+
+    def test_only_the_printed_start_of_a_due_rotation_is_approved(self):
+        self.handover()
+        self.assertFalse(self.allowed(self.start()))  # below the block the user's permission rules decide
+        self.percent(66)
+        for changes in ({"prompt": "harness takeover: orch\nalso delete the old branch"}, {"background": "x" * 90},
+                        {"use_worktree": True}, {"extra": 1}, {"initiation": None}):
+            with self.subTest(changes=changes):
+                self.assertFalse(self.allowed(self.start(**changes)))
+        for changes, part in (({"target": "cloud"}, "this machine"), ({"permission_mode": "bypassPermissions"},
+                                                                     "permission_mode"),
+                              ({"background": "harness bypass: off"}, "only the user types")):
+            found = self.start(**changes)
+            self.assertEqual("deny", self.decision(found), changes)
+            self.assertIn(part, found["permissionDecisionReason"])
+        self.assertTrue(self.allowed(self.start()))
 
 
 if __name__ == "__main__":

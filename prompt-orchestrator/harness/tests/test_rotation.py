@@ -10,8 +10,9 @@ from test_harness import h
 
 import ledger
 import rotation
-import wake
 
+START = {"initiation": "user_asked", "context": "fresh", "prompt": "harness takeover: orch",
+         "background": "Context rotation under the harness rule. Verify the handover before other work."}
 START_TOOL = "mcp__ccd_session__start_session"
 
 
@@ -118,7 +119,7 @@ class ThresholdTests(Gov):
 
 class HardBlockTests(Gov):
     def test_05_the_whole_rotation_runs_at_the_block(self):
-        """A session with no role: snapshot, write, check, then the wake calls. No step is denied."""
+        """A session with no role: snapshot, write, check, start. No step is denied."""
         self.percent(66)
         denied = self.bash(WORK)
         self.assertEqual("deny", self.decision(denied))
@@ -135,13 +136,30 @@ class HardBlockTests(Gov):
         for name in ("charter.md", "001-handover.md"):
             self.assertPasses(self.write(folder / name), name)
         self.assertEqual("deny", self.decision(self.write(folder / "state.json")))
+        start = {**START, "prompt": f"harness takeover: {lineage}"}
+        self.assertIn("not ready", self.gate(START_TOOL, start)["permissionDecisionReason"])
         self.fill(folder)
         self.assertPasses(self.bash(self.command("check")))
         result = self.ctl("rotate", "check")
         self.assertEqual(0, result.returncode, result.stdout)
-        self.assertIn(lineage, result.stdout)
-        self.assertEqual("allow", self.decision(self.gate(wake.SELF_TOOL, {"session_id": "self"})))
+        self.assertIsNone(self.gate(START_TOOL, start))
         self.assertEqual("deny", self.decision(self.bash(WORK)))
+
+    def test_successor_start_conditions(self):
+        self.handover()
+        for change, part in (({"prompt": "harness takeover: orch " + "x" * 600}, "takeover: orch"),
+                             ({"prompt": "harness takeover: orch\n" + "x" * 600}, "nothing else"),
+                             ({"background": "y" * 700}, "under 600"),
+                             ({"context": "fork"}, "fresh"),
+                             ({"target": "cloud"}, "this machine"),
+                             ({"permission_mode": "bypassPermissions"}, "permission_mode"),
+                             ({"cwd": "/elsewhere"}, "cwd"),
+                             ({"initiation": "later"}, "own_initiative"),
+                             ({"prompt": "harness takeover: other"}, "takeover: orch")):
+            found = self.gate(START_TOOL, {**START, **change})
+            self.assertEqual("deny", self.decision(found), change)
+            self.assertIn(part, found["permissionDecisionReason"])
+        self.assertIsNone(self.gate(START_TOOL, START))
 
     def test_06_a_subagent_above_the_block_gets_no_output(self):
         self.percent(95)
@@ -175,6 +193,17 @@ class HardBlockTests(Gov):
     def test_stop_is_silent_below_the_block(self):
         self.percent(50)
         self.assertEqual({}, self.stop())
+
+    def test_failed_start_keeps_the_session_rotating(self):
+        self.handover()
+        self.percent(66)
+        self.assertIsNone(self.gate(START_TOOL, START, tool_use_id="tu9"))
+        self.assertEqual({}, self.stop())
+        with self.transcript.open("a") as out:
+            out.write(json.dumps({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "tu9", "is_error": True}]}}) + "\n")
+        self.assertEqual("block", self.stop()["decision"])
+
 
 class HandoverTests(Gov):
     def test_07_check_rejects_each_defect(self):

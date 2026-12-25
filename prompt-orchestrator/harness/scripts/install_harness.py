@@ -204,7 +204,8 @@ def install_home(rec: Recorder) -> None:
         shutil.copy2(SRC / name, staging / name)
         staged.append(Path(name))
     swap_staged(staging, home, staged)
-    for stale in (home / "canary.toml", home / "scripts" / "canary_gate.py"):  # canary removed in 1.7.1
+    for stale in (home / "canary.toml", home / "scripts" / "canary_gate.py",  # canary removed in 1.7.1
+                  home / "scripts" / "wake.py"):  # clear-and-wake removed
         stale.unlink(missing_ok=True)
     rec.manifest["harness_home"] = str(home)
 

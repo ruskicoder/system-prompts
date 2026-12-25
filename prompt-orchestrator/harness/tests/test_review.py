@@ -194,6 +194,16 @@ class ReviewTests(Gov):
         verdict("fix the parser in src")
         self.assertIsNone(self.write(src))
 
+    def test_r10_rotate_off_revives_a_retired_holder(self):
+        self.handover()
+        self.contract("src")
+        start = {"initiation": "user_asked", "context": "fresh", "prompt": "harness takeover: orch",
+                 "background": "Context rotation under the harness rule. Verify the handover first."}
+        self.assertPasses(self.gate(START_TOOL, start))
+        self.assertEqual("deny", self.decision(self.bash(WORK)))
+        self.prompt("harness rotate: off")
+        self.assertIsNone(self.bash(WORK))
+
     def test_r11_the_verify_stage_runs_checks(self):
         self.handover()
         self.successor()

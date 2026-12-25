@@ -25,6 +25,7 @@ import intent
 import ledger
 import risk
 import rotation
+import successor
 
 SPAWN_TOOLS = ("Agent", "Task", "Workflow", "SendMessage")
 CREATED_KEPT = 500
@@ -110,19 +111,39 @@ def back_up(ctx: ledger.Ctx, verdict) -> None:
     verdict.undo = "copy back from " + ", ".join(copies)
 
 
+CLEAR_TOOL = "mcp__ccd_session_mgmt__clear_session"
+
+
 def rotation_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict, cfg: dict):
     """(answer or None, context line, whether the call is settled)."""
-    rotation.forget_failed(ctx, data.get("transcript_path"))
+    rot = ctx.rot
+    rotation.forget_failed_start(ctx, data.get("transcript_path"))
     st = rotation.state(ctx, data, cfg)
-    handed = rotation.handed_over(ctx)
-    if handed or st["blocked"]:
-        step = None if handed else housekeeping.rotation_step(ctx, tool, tool_input)
-        if step:
-            problem = rotation.step_problem(ctx, step)
-            if problem:
-                return answer("deny", f"harness rotation: {problem}"), "", True
-            rotation.note_step(ctx, step, data.get("tool_use_id"))
-            return answer("allow", f"harness rotation: the {step} call"), "", True
+    if tool == CLEAR_TOOL and tool_input.get("session_id") == "self":
+        return answer("deny", "harness: a session never clears its own chat. A rotation starts a successor session "
+                      "and this chat stays for the user."), "", True
+    if tool == successor.RUN_TOOL and tool_input.get("taskId") == successor.task_id(data.get("cwd")):
+        problem = rotation.run_problem(ctx)
+        if problem:
+            return answer("deny", f"harness rotation: {problem}"), "", True
+        successor.record(ctx.sid, ctx.lineage["id"], ctx.lineage["seq"], data.get("cwd"))
+        rot.update(start_id=data.get("tool_use_id"), handed_over=True)
+        rot.pop("proposed", None)
+        return None, "", True
+    if rotation.is_successor_start(tool, tool_input, cfg, ctx, st["blocked"] or rotation.handed_over(ctx)):
+        problem = rotation.start_problem(ctx, tool_input)
+        if problem:
+            return answer("deny", f"harness rotation: {problem}"), "", True
+        rot["start_id"] = data.get("tool_use_id")
+        if rotation.starts_now(tool_input):
+            rot["handed_over"] = True
+        else:
+            rot["proposed"] = True
+            rot.pop("handed_over", None)
+        if st["blocked"] and housekeeping.successor_start(ctx, tool_input):
+            return answer("allow", "harness rotation: the successor start"), "", True
+        return None, "", True
+    if rotation.handed_over(ctx) or st["blocked"]:
         if rotation.allowed_when_blocked(tool, tool_input, ctx, cfg, data.get("cwd")):
             return None, "", False  # the stop list below still applies
         return answer("deny", rotation.blocked_reason(ctx, st)), "", True

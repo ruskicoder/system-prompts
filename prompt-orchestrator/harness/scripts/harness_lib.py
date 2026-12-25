@@ -36,7 +36,8 @@ DEFAULT_FANOUT = {"surplus": 6, "normal": 4, "conserve": 2, "critical": 0}
 GOVERNANCE = {
     "rotation": {"enabled": True, "warn_pcts": [55, 60], "block_pct": 65, "upper_warn_pcts": [65, 70],
                  "upper_block_pct": 75, "budget_tokens": 0, "block_sessions": "all", "defer_pct": 5,
-                 "max_defers": 2, "handover_tools": ["ToolSearch", "TaskStop"], "dir": ""},
+                 "max_defers": 2, "handover_tools": ["ToolSearch", "mcp__ccd_session__start_session"],
+                 "takeover_gate_tools": ["mcp__ccd_session__start_session"], "dir": ""},
     "risk": {"mode": "enforce", "unknown_bash_tier": 2, "rules": []},
     "intent": {"mode": "enforce", "max_scope_entries": 8, "affirmatives": []},
     "afk": {"max_hours": 12, "clarify_tier": "lead", "clarify_frontier": False, "clarify_max_runs": 3},

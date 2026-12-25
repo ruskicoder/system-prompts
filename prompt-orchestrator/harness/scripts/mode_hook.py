@@ -5,8 +5,7 @@
 `mode_hook.py prompt` prints a tag only when the mode changed, when the user gave a Fable
 command (with the quota line the lead must show), or when the user switched the session profile.
 For Claude Code the same hook reads the `harness ...:` phrases (role, takeover, rotate, AFK, bypass,
-intent off) and the wake message of a cleared session, marks the waker run, confirms the intent contract
-from the user's reply, replays parked items after AFK and
+intent off), confirms the intent contract from the user's reply, replays parked items after AFK and
 re-injects the charter after a compaction. Plain stdout from these hooks reaches the model as context.
 """
 from __future__ import annotations
@@ -22,7 +21,7 @@ import harness_lib as h
 import intent
 import ledger
 import rotation
-import wake
+import successor
 
 STALE_PLAN_DAYS = 30
 ROLE_RE = re.compile(r"harness role:[ \t]*([^\n]{1,80})", re.I)
@@ -113,7 +112,9 @@ def rotation_phrases(ctx: ledger.Ctx, words: str, cfg: dict) -> list[str]:
             ctx.rot.pop("yielded", None)
         elif command == "off":
             ctx.rot.update(off=True, now=False)
-            ctx.rot.pop("yielded", None)
+            if ctx.ldir and ctx.lineage.get("holder") == ctx.sid:  # no successor claimed: take the work back
+                for key in ("handed_over", "start_id", "yielded"):
+                    ctx.rot.pop(key, None)
             out.append(f"[harness rotation: off for this session. The {rotation.CEILING_PCT} percent limit stays.]")
         else:
             used = ctx.rot.get("defers", 0)
@@ -208,19 +209,12 @@ def governance_prompt(ctx: ledger.Ctx, data: dict, prompt: str) -> list[str]:
     cwd, transcript = data.get("cwd"), data.get("transcript_path")
     cfg = h.table("rotation", cwd)
     ctx.session.update(cwd=cwd, transcript=transcript)
-    ctx.rot.pop("clearing", None)  # a new prompt in this session means the queued clear was dropped
-    ctx.session.pop("waker_run", None)
-    if not ctx.ldir and wake.waker_prompt(rotation.ctl()) in UNTRUSTED_RE.sub(" ", prompt):
-        ctx.session.update(waker_run=True, grace=False)
-        return []
-    entry = wake.from_message(prompt)
-    lineage = entry["lineage"] if entry else takeover_id(prompt)
+    if data.get("permission_mode"):
+        ctx.session["permission_mode"] = data["permission_mode"]
+    lineage = takeover_id(prompt) or successor.claim(UNTRUSTED_RE.sub(" ", prompt), cwd)
     if lineage:
         ctx.session["grace"] = False
-        out = rotation.takeover(ctx, lineage, data, cfg)
-        if entry and ctx.ldir and ctx.lineage.get("holder") == ctx.sid:
-            wake.used(entry)
-        return [out]
+        return [rotation.takeover(ctx, lineage, data, cfg)]
     words = h.own_words(prompt).strip()
     role = ROLE_RE.search(words)
     out = []
@@ -260,6 +254,11 @@ def governance_prompt(ctx: ledger.Ctx, data: dict, prompt: str) -> list[str]:
             out.append(f"[{rotation.blocked_reason(ctx, st)}]")
         else:
             out.append(rotation.warn_line(ctx, st))
+            if words and not prompt.lstrip().startswith("<") and not ctx.session.get("successor_asked"):
+                line = successor.prepare_line(cwd, ctx.session.get("permission_mode", ""))
+                if line:
+                    ctx.session["successor_asked"] = True
+                    out.append(line)
     return [line for line in out if line]
 
 
