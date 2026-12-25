@@ -30,7 +30,8 @@ ALL_RE = re.compile(r"/(\*|\.\*|\.\[!\.\]\*|\{[^}]*\})\Z|\A(\*|\.\*)\Z")
 
 
 def temporary(path: str) -> bool:
-    roots = ("/tmp", "/var/tmp", "/dev/shm", tempfile.gettempdir())
+    """Scratch: the temp folders and the user's cache, where clones and build trees come and go."""
+    roots = ("/tmp", "/var/tmp", "/dev/shm", tempfile.gettempdir(), os.path.realpath(Path.home() / ".cache"))
     return any(path.startswith(root.rstrip("/") + "/") for root in roots)
 
 

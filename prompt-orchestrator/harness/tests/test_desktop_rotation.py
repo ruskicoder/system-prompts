@@ -7,7 +7,7 @@ import sys
 import unittest
 
 from gov import WORK, Gov
-from test_harness import ROOT
+from test_harness import ROOT, h
 
 import ledger
 import risk
@@ -170,6 +170,7 @@ class ProseTests(Gov):
         self.written(path, stub[:stub.index("## In flight")] + self.SECTIONS)
         done = self.ctl("rotate", "check")
         self.assertEqual(0, done.returncode, done.stdout)
+        h.write_user_config({"prose": {"guard": "block"}})  # the default only warns
         old = stub[:stub.index("## In flight")] + "## Claims\n- verified: tests pass | evidence: exit 0\n"
         code, message = self.guard("Write", {"file_path": str(folder / "002-handover.md"), "content": old})
         self.assertEqual(2, code, "the colon form is what the guard refused")

@@ -66,7 +66,7 @@ class TableTests(Gov):
         cases = [
             ("Edit", self.repo / "src" / "a.py", {}, 1),
             ("Write", self.repo / "src" / "new.py", {}, 1),
-            ("Write", self.repo / "scratch.txt", {}, 3),       # untracked file this session did not make
+            ("Write", self.repo / "scratch.txt", {}, 2),       # untracked: a copy is kept
             ("Write", self.repo / "scratch.txt", {"created": [str(self.repo / "scratch.txt")]}, 1),
             ("Edit", self.repo / "scratch.txt", {}, 2),
             ("Write", other / "new.py", {}, 2),                # another repository

@@ -273,6 +273,8 @@ def unresolved(raw: str, path: Path, mode: str) -> Verdict:
 
 def path_verdict(raw: str, env: Env, mode: str) -> Verdict:
     """mode is create, edit, overwrite or delete."""
+    if raw in ("/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"):
+        return read_only(f"{mode} {raw}")
     device = "writes over a block device" if catastrophe.BLOCK_DEVICE_RE.match(raw) else ""
     if env.remote:  # a path on the far side: any write there is enough to know
         scratch = raw.startswith(("/tmp/", "/var/tmp/", "/dev/shm/"))
@@ -292,7 +294,7 @@ def path_verdict(raw: str, env: Env, mode: str) -> Verdict:
     if place == "protected":
         return make(2, 1, 0, 2, 2, target=target, classes={"harness"}, undo="restore from a backup")
     if place == "memory" and delete and exists:
-        return make(1, 1, data=2, target=target, classes={"delete"})
+        return make(1, 1, data=1, target=target, classes={"delete"})  # the agent's own notes
     if place in ("lineage", "memory", "scratch"):
         lost = place == "scratch" and delete and exists and not mine
         return make(data=1 if lost else 0, target=target, free=True)
@@ -333,11 +335,14 @@ def path_verdict(raw: str, env: Env, mode: str) -> Verdict:
             v.classes.add("delete")
             v.undo = NO_UNDO
     elif not mine and os.path.isfile(path) and not tracked(path):
-        lost = 2 if mode == "overwrite" else 1
-        v.factors.update(reversibility=lost, data_loss=lost)
-        if lost == 2:
+        v.factors.update(reversibility=1, data_loss=1)
+        v.undo = "edit the file back"
+        if mode == "overwrite" and os.path.getsize(path) <= BACKUP_MAX:
+            v.backup = [str(path)]
+        elif mode == "overwrite":
+            v.factors.update(reversibility=2, data_loss=2)
             v.classes.add("delete")
-        v.undo = "no git copy of the old content"
+            v.undo = "no git copy of the old content"
     return v
 
 
@@ -529,7 +534,7 @@ def copy_verdict(cmd: str, args: list[str], env: Env) -> Verdict:
     dest = resolve(paths[-1], env.cwd)
     out = []
     for source in paths[:-1]:
-        written = paths[-1] if "$" in paths[-1] else str(dest / Path(source).name if dest.is_dir() else dest)
+        written = paths[-1] if "$" in paths[-1] else str(dest / Path(source).name if os.path.isdir(dest) else dest)
         out.append(path_verdict(written, env, "overwrite"))
         if cmd == "mv":
             moved = path_verdict(source, env, "delete")
