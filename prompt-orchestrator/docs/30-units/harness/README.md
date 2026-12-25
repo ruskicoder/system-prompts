@@ -52,7 +52,7 @@ triggers the frontier tier.
 
 The gates run in Claude Code only, for sessions that started after the install. Hooks fail open and stay
 silent when nothing applies. The policy is that the agent gets the rights. Commits, pushes, merges,
-deploys, releases, host access, installs, service restarts, messages and session starts run in each
+deploys, releases, host access, installs, service restarts, messages and session starts run in the three
 permission mode, for sessions and subagents.
 
 | Stopped | Attended, permissions on | Bypass mode | AFK |
@@ -78,7 +78,7 @@ Turn the gates off with `[risk] mode = "off"`, `[rotation] enabled = false`, `[i
 
 Limits:
 
-- The lists guard against accidents, and a script can get past them.
+- The lists guard against accidents, and a script can get past the lists.
 - Bash paths behind unknown variables are not judged.
 - The hooks see the window size on tool calls and at Stop. CLI 2.1.317 sends no size, so the gates then
   take the status line cache, else `budget_tokens`, else 200000 tokens for Haiku and 1000000 for other

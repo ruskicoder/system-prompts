@@ -142,7 +142,7 @@ Hooks report or repair text that breaks these rules (described in `skills/ci-enf
 Edit or MultiEdit adds a finding, or commit, tag, PR or issue text sent through `git`, `gh`, `fj`, `tea` or
 `glab` carries one, or a Bash command leaves one in a file, the hook returns a warning and the action goes
 ahead. With `[prose] guard = "block"` in the user's `harness.toml` or a repo `.harness.toml`, the hooks refuse
-instead. In repositories with the CI check, the check still blocks a merge. A chat reply
+instead. In repositories with the CI check, the check still blocks a merge. The chat reply
 with a finding is shown as a validated rewrite, and the transcript keeps the original. The findings cover the
 hard rules, aphorism shapes and Addendum A1, A2, A4, A7 and A8. A prompt hook adds a model read of edits for
 aphorisms, antithesis, unverified claims and fabricated precision. Rewrite the flagged text and repeat the

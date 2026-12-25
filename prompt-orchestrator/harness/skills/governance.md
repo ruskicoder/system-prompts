@@ -7,7 +7,7 @@ description: Rules behind the harness governance hooks (the stop list, decision 
 
 Hooks enforce these rules. The policy is that the agent gets the rights. Commit, push, merge, deploy,
 release, host access, installs, service restarts, messages and session starts run without asking, for the
-lead, builders and subagents alike. Run them when they serve the user's goal, and report them.
+lead, builders and subagents alike. Run the actions the user's goal needs, and report the results.
 
 ## What the harness stops
 
@@ -25,13 +25,13 @@ parked. Do not work around a stop. Say what you need and why.
 
 Outward and hard-to-undo actions land in the decision table. For a choice that no tool call shows, run
 `harnessctl.py decide` with the choice and the undo step. When the stop hook hands you the table, copy the
-table verbatim into the reply. Decide low-level choices yourself and report them in the table.
+table verbatim into the reply. Decide low-level choices yourself and report the choices in the table.
 
 ## Intent
 
 Do not ask the user to restate or confirm read-only work or low-level choices. In a session with a role,
 outside bypass mode, record your reading of the task with `harnessctl.py intent propose` before the first
-file change. The check never applies to reads or to subagents, and in bypass mode it only logs. A yes in
+file change. The check skips reads and subagents, and in bypass mode the check only logs. The yes in
 the user's own words confirms a contract, and after a rejection or a wide scope the change waits for one.
 
 ## Rotation
