@@ -67,11 +67,11 @@ dropping or truncating a database, and force push or deletion of a default branc
 | Feature | What the hooks do | Config |
 |---|---|---|
 | Decision table | row for outward or hard-to-undo actions and for `decide`; pushed into the chat at Stop | none |
-| Rotation | warn at 55 and 60 percent, rotate at 65, upper mode 65, 70, 75, ceiling 75 in code; no call is denied | `[rotation]` |
+| Rotation | a notice at 55, 60 and from 65 percent of the window, ceiling 75 in code; no call is denied | `[rotation]` |
 | Intent | outside bypass mode, role sessions record a reading before file changes; in bypass mode drift is noted | `[intent]` |
 | Focus | remind the model of the open work; push once at Stop after a status answer | `[focus]`, user config only |
 | AFK | park stopped calls and drift, replay after AFK | `[afk]` |
-| Project off | `[projects."<git root>"] gates = "off"` in the user config, or `harness bypass: off`, drops intent and the log; the stops and rotation stay | `[bypass] off_keeps_rotation` |
+| Project off | `[projects."<git root>"] gates = "off"` in the user config, or `harness bypass: off`, drops intent and the log; the stops and the rotation notice stay | `[bypass] off_keeps_rotation` |
 
 Turn the gates off with `[risk] mode = "off"`, `[rotation] enabled = false`, `[intent] mode = "off"` or
 `PO_HARNESS_GATES=off`. Repo config may only tighten a gate.
@@ -86,21 +86,15 @@ Limits:
 - Text that reaches another session through a file, such as `claude -p` reading a prompt from disk, can
   still carry a user-only phrase.
 
-## Successor start
+## Rotation
 
-The model calls the start tool with `user_asked` and its own brief. The gate takes a snapshot, adds the
-takeover line and the next name, and approves the call. The gate treats a start as a successor start when the
-prompt holds the takeover line of the session, when the title is the next number of the session title,
-or when a due rotation starts a title that names an orchestrator, lead or successor.
+The hooks only notice the context size. Past the rotation point the notice tells the session to write a
+handover file, start the next session with `start_session` and its own brief, detach the new session and
+keep the old chat. No call is denied, rewritten or checked for a rotation.
 
-The desktop app refuses `user_asked` on a turn that a message or an automated event started. On such a
-turn the session runs the successor task of the project, saved earlier on a user turn. The successor that
-came from a task run and that no user has opened cannot create or run tasks.
+The desktop app refuses a direct start on a turn that a message or an automated event started. The
+session then keeps working and starts the successor on the next message from the user.
 
-No call is denied at the rotation point, and the old chat keeps its rights after the handover.
-
-Lineages made by `rotate snapshot` alone carry no role, so the contract and drift checks do not apply
-to the session or to the successors of the session.
 
 ## Focus keeper
 

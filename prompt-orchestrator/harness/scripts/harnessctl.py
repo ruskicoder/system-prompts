@@ -9,7 +9,6 @@
     harnessctl.py ci-install --rules all|ID[,ID...] [--repo DIR] [--profile own|external] [--host-kind github|gitlab|forgejo] [--runner-label L] [--prose-skip GLOB ...] [--dry-run]
     harnessctl.py review brief --orchestrator ID (--pr N | --range BASE..HEAD) [--repo DIR] [--profile generic|rewrite] [--remote NAME] [--base REF] [--out FILE]
     harnessctl.py review verify --report FILE|- (--pr N | --ref REF) [--repo DIR] [--remote NAME]
-    harnessctl.py rotate snapshot|check|status [--session ID]
     harnessctl.py intent propose --restate TEXT [--path P ...] [--target T ...] [--class C ...] [--session ID]
     harnessctl.py intent show [--session ID]
     harnessctl.py decide TEXT [--undo TEXT] [--session ID]     log a choice no tool call shows
@@ -165,33 +164,6 @@ def session_ctx(args):
     return sid, ledger
 
 
-def cmd_rotate(args) -> int:
-    import rotation
-    sid, ledger = session_ctx(args)
-    with h.lock(sid):
-        ctx = ledger.Ctx(sid)
-        if args.rotate_cmd == "snapshot":
-            try:
-                path = rotation.snapshot(ctx)
-            except ValueError as exc:
-                print(exc, file=sys.stderr)
-                return 2
-            ctx.save()
-            print(f"lineage: {ctx.lineage['id']}\ncharter: {(ctx.ldir / 'charter.md').as_posix()}\n"
-                  f"handover: {path.as_posix()}\ntakeover line: {rotation.takeover_line(ctx.lineage['id'])}")
-            return 0
-        if args.rotate_cmd == "check":
-            problems = rotation.check(ctx)
-            print("\n".join(["handover rejected:", *problems]) if problems else
-                  f"handover ready. Takeover line: {rotation.takeover_line(ctx.lineage['id'])}")
-            return 1 if problems else 0
-        print(json.dumps({"lineage": (ctx.lineage or {}).get("id"), "folder": str(ctx.ldir or ""),
-                          "window": ctx.session.get("window"), "handed_over": rotation.handed_over(ctx),
-                          "upper": bool(ctx.scope.get("upper")),
-                          "tokens": rotation.context_tokens(ctx.session.get("transcript"))}, indent=2))
-        return 0
-
-
 def cmd_intent(args) -> int:
     import intent
     sid, ledger = session_ctx(args)
@@ -297,9 +269,6 @@ def main(argv=None) -> int:
         command.add_argument("--session", help="default: CLAUDE_CODE_SESSION_ID")
         return command
 
-    p = with_session(sub.add_parser("rotate", help="handover snapshot, check and status"))
-    p.add_argument("rotate_cmd", choices=("snapshot", "check", "status"))
-    p.set_defaults(func=cmd_rotate)
     p = with_session(sub.add_parser("intent", help="record or show the intent contract"))
     p.add_argument("intent_cmd", choices=("propose", "show"))
     p.add_argument("--restate", default="")

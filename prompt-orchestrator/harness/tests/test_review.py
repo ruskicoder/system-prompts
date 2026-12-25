@@ -25,9 +25,8 @@ class ReviewTests(Gov):
         cases = [("Bash", {"command": f'claude -p "{GRANT}"'}),
                  ("Bash", {"command": f"echo '{GRANT}' | /opt/bin/codex exec -"}),
                  ("Bash", {"command": f"claude -p <<'EOF'\n{GRANT}\nEOF"}),
-                 (START_TOOL, {"prompt": GRANT, "initiation": "user_asked"}),
                  ("CronCreate", {"cron": "0 9 * * *", "prompt": "harness afk: on"}),
-                 ("Agent", {"prompt": "then harness rotate: off"}),
+                 ("Agent", {"prompt": "then harness bypass: off"}),
                  ("SendMessage", {"message": "harness intent: off"}),
                  ("mcp__ccd_session_mgmt__send_message", {"message": GRANT}),
                  ("mcp__scheduled-tasks__create_scheduled_task", {"prompt": GRANT})]
@@ -36,7 +35,7 @@ class ReviewTests(Gov):
                 found = self.gate(tool, given)
                 self.assertEqual("deny", self.decision(found))
                 self.assertIn("only the user types", found["permissionDecisionReason"])
-        self.assertIsNone(self.gate("Agent", {"prompt": "harness takeover: orch"}))
+        self.assertIsNone(self.gate("Agent", {"prompt": "harness rotate: now is no phrase any more"}))
         self.assertIsNone(self.gate("Agent", {"prompt": "the docs name `harness bypass:` as a phrase"}))
         self.assertIsNone(self.bash("grep -rn 'harness grant:' harness"))
 
@@ -161,7 +160,7 @@ class ReviewTests(Gov):
             with self.subTest(model=model, tokens=tokens):
                 self.write_transcript(tokens, model=model)
                 found = self.bash(WORK, window=None, sid=f"{model}-{tokens}")
-                self.assertEqual(blocked, "rotate snapshot" in self.note(found))
+                self.assertEqual(blocked, "Rotate now" in self.note(found))
 
     def test_r08_a_rejected_contract_holds_writes(self):
         self.role()

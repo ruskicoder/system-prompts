@@ -157,13 +157,6 @@ class RightsTests(Gov):
             with self.subTest(command=command):
                 self.assertPasses(self.bash(command))
 
-    def test_d_a_handed_over_session_keeps_its_rights(self):
-        self.handover()
-        self.successor()
-        self.assertIsNone(self.gate("SendMessage", {"message": "report", "to": "lead"}))
-        self.assertIsNone(self.gate("mcp__ccd_session_mgmt__send_message", {"message": "report"}))
-        self.assertIsNone(self.bash("git push origin feat"))
-
     def test_c_rows_are_real_decisions_only(self):
         for command in ("python3 -I - <<'EOF'\nprint(1)\nEOF", "pgrep -af cargo", "flock -n /tmp/x.lock true",
                         "python3 -m unittest", "make test", "git commit -m x", "rm -rf build", "ls", "python3 job.py",
