@@ -34,6 +34,16 @@ outside bypass mode, record your reading of the task with `harnessctl.py intent 
 file change. The check skips reads and subagents, and in bypass mode the check only logs. The yes in
 the user's own words confirms a contract, and after a rejection or a wide scope the change waits for one.
 
+## Questions
+
+Do not ask for leave to continue. The request covers the next step, so do the step, and stop only when
+the user says stop. The hooks refuse such questions. A step outside the request goes in the report as a
+follow-up line.
+
+Put a choice to the user with `AskUserQuestion`, with the recommendation as the first option. Tables
+in chat and lines in the next-step box are easy to miss. The Stop hook asks for the dialog when a turn
+put a choice to the user without one. While AFK is on, park the question.
+
 ## Rotation
 
 The gate warns at 55 and 60 percent of the window. At 65 percent the gate allows the handover steps, reads,

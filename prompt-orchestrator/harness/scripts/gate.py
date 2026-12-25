@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 import focus
+import ask
 import harness_lib as h
 import housekeeping
 import intent
@@ -193,6 +194,8 @@ def risk_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict, checking
     scope = ctx.scope
     rcfg, icfg = h.table("risk", cwd), h.table("intent", cwd)
     afk = ledger.afk_active(scope)
+    if not agent and h.table("ask", cwd)["enabled"] and ask.permission_dialog(tool, tool_input):
+        return answer("deny", ask.CONTINUE)
     if tool == "AskUserQuestion" and afk and not agent:
         return answer("deny", f"harness AFK: the user is away. Record the question with {rotation.ctl()} park "
                               f"--session {ctx.sid} --question \"...\" and continue.")

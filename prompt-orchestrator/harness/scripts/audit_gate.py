@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Stop and SubagentStop hook: push an unfinished rotation and get the decision table into the chat.
+"""Stop and SubagentStop hook: push an unfinished rotation, show open questions as a dialog and get the
+decision table into the chat.
 
 On Stop it blocks at most twice per turn for a rotation and once for unreported decisions, then
 yields and shows the table as a system message. On SubagentStop it reads the intent-clarifier's
@@ -11,6 +12,7 @@ import contextlib
 import json
 import re
 
+import ask
 import focus
 import harness_lib as h
 import intent
@@ -114,17 +116,22 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict:
     cwd = data.get("cwd")
     cfg = h.table("rotation", cwd)
     push = rotation.stop_block(ctx, data, cfg) if rotation.enabled(ctx, cwd) else ""
-    reason, message = "", ""
+    reason, message, question = "", "", ""
+    away = ledger.afk_active(ctx.scope)
+    with contextlib.suppress(Exception):  # the dialog check never costs the other reasons
+        if not push and not away:
+            question = ask.stop_reason(data, cwd)
     if h.table("risk", cwd)["mode"] != "off" or h.table("intent", cwd)["mode"] != "off":
         note_assumption(ctx, str(data.get("last_assistant_message") or ""))
-        reason, message = audit(ctx, data)
+        if not question:  # a table appended after a question buries it, so the rows wait
+            reason, message = audit(ctx, data)
     nudge = ""
     with contextlib.suppress(Exception):  # the focus push never costs the other reasons
-        if h.table("focus", cwd)["enabled"] and not push and not rotation.handed_over(ctx):
+        if h.table("focus", cwd)["enabled"] and not push and not question and not rotation.handed_over(ctx):
             nudge = focus.stop_reason(ctx.scope, ctx.session.get("focus_turn", {}), data)
     out = {}
-    if push or reason or nudge:
-        out = {"decision": "block", "reason": "\n\n".join(part for part in (push, reason, nudge) if part)}
+    if push or reason or nudge or question:
+        out = {"decision": "block", "reason": "\n\n".join(part for part in (push, reason, nudge, question) if part)}
     if message:
         out["systemMessage"] = message
     return out

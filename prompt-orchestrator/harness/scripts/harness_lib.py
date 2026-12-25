@@ -42,6 +42,7 @@ GOVERNANCE = {
     "intent": {"mode": "enforce", "max_scope_entries": 8, "affirmatives": []},
     "afk": {"max_hours": 12, "clarify_tier": "lead", "clarify_frontier": False, "clarify_max_runs": 3},
     "focus": {"enabled": True},
+    "ask": {"enabled": True},
     "bypass": {"off_keeps_rotation": True},
 }
 GATE_CHOICES = ("off", "on")
@@ -74,6 +75,7 @@ TIGHTEN = {
     "intent": {"mode": _only("enforce"), "max_scope_entries": _lower},
     "afk": {"max_hours": _lower, "clarify_max_runs": lambda v, b: max(0, min(v, b))},
     "focus": {},
+    "ask": {},
     "bypass": {},
 }
 KILL_SWITCH = "PO_HARNESS_GATES"
