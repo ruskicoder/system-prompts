@@ -11,26 +11,24 @@ from __future__ import annotations
 import glob
 import os
 import re
-import shlex
 import subprocess
 import tempfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import harness_lib as h
+from risk_rules import (
+    CONTROL_PATHS, CLAUDE_CONTROL, OWN_CTL, NO_UNDO, BACKUP_MAX, READ_VERBS, TEST_VERBS, TEST_SUBCOMMANDS,
+    PACKAGE_INSTALL, READ_SUBCOMMANDS, SYSTEM_DANGER, WRAPPERS, RUNNER_PREFIXES, KEYWORDS, TARGET_RUNNERS,
+    SCRIPT_RUNNERS, SHIP_TARGET_RE, TEST_SCRIPT_RE, RELEASE_RE, DEPLOY_RE, MIGRATION_RE, DB_CLIENTS, DB_WRITE_RE,
+    HOOK_SCRIPT_RE, STATE_IMPORT_RE, FETCHED_SCRIPT_RE, GIT_READ, FORGE_READ, FORGE_DEPLOY, READ_TOOLS,
+    INTERNAL_TOOLS, TIMER_TOOLS, READ_WORDS, CLASS_WORDS, BROWSER_SERVERS, DOCKER_READ,
+)
+from shellparse import (HEREDOC_RE, has_flag, plain, split_segments, substitutions, tokenize,
+                        without_values)
 
 FACTORS = ("reversibility", "reach", "outward", "data_loss", "scope")
 LINEAGE_FILES = re.compile(r"(charter|\d{3}-handover|\d{3}-receipt)\.md\Z")
-CONTROL_PATHS = ("**/.harness.toml", "**/.claude/settings*.json", "**/.claude/hooks/**")
-CLAUDE_CONTROL = ("settings*.json", "hooks/**", "agents/**", "skills/**", "commands/**", "plugins/**",
-                  "workflows/**", "CLAUDE.md", "AGENTS.md", "HARNESS.md")
-OWN_CTL = ("rotate", "intent", "decide", "park", "parked", "risk", "show", "profiles")
-NO_UNDO = "none from this machine"
-BACKUP_MAX = 10 * 1024 * 1024
-
-
-def words(text: str) -> frozenset:
-    return frozenset(text.split())
 
 
 @dataclass
@@ -293,160 +291,6 @@ def path_verdict(raw: str, env: Env, mode: str) -> Verdict:
     return v
 
 
-# ---------------------------------------------------------------- command tables
-
-READ_VERBS = words("""ls cat head tail less more grep egrep fgrep rg wc file stat du df pwd echo printf which type
-whoami id date uname hostname printenv ps top free uptime diff cmp comm uniq cut tr paste join jq tree realpath
-readlink basename dirname sha256sum sha1sum md5sum cksum true false test [ [[ cd pushd popd sleep nl column xxd
-od hexdump strings man help history seq expr bc yes read export set unset local declare lsof ss netstat dig
-nslookup ping for case esac fi done return exit break continue wait jobs shellcheck cloc tokei nproc lscpu lsblk
-vmstat iostat journalctl ssh-keygen""")
-TEST_VERBS = words("pytest tox nox jest vitest mocha eslint ruff mypy tsc flake8 pylint phpunit rspec")
-TEST_SUBCOMMANDS = {
-    "cargo": words("test build check clippy fmt doc"), "go": words("test build vet fmt"),
-    "make": words("test check lint build all verify validate"), "just": words("test check lint verify"),
-    "mvn": words("test compile package verify"), "gradle": words("test build check"),
-    "gradlew": words("test build check"), "dotnet": words("test build"),
-    "terraform": words("plan show validate fmt init output"), "tofu": words("plan show validate init"),
-}
-PACKAGE_INSTALL = {"npm": words("install ci i add update"), "pnpm": words("install add update"),
-                   "yarn": words("install add upgrade"), "cargo": words("add update install"),
-                   "go": words("get mod install"), "uv": words("sync add pip"), "bundle": words("install"),
-                   "pip": words("install uninstall"), "pip3": words("install uninstall")}
-# Subcommands that only look, per command.
-READ_SUBCOMMANDS = {
-    **dict.fromkeys(("kubectl", "helm"), words("get describe logs version config top explain list status template "
-                                               "lint history")),
-    **dict.fromkeys(("apt", "apt-get", "dnf", "yum", "pacman", "brew", "snap", "apk", "zypper"),
-                    words("list search show info policy")),
-    "systemctl": words("status is-active is-enabled show cat list-units list-unit-files list-timers"),
-    **dict.fromkeys(("npm", "pnpm", "yarn"), words("ls list view outdated audit why")),
-}
-SYSTEM_DANGER = words("shutdown reboot halt poweroff mkfs fdisk parted wipefs iptables nft ufw mount umount "
-                      "useradd userdel usermod passwd visudo sysctl")
-WRAPPERS = words("time nice nohup command exec stdbuf setsid ionice timeout env xargs npx bunx")
-RUNNER_PREFIXES = (["bundle", "exec"], ["poetry", "run"], ["uv", "run"], ["pnpm", "exec"], ["pnpm", "dlx"],
-                   ["yarn", "dlx"])
-KEYWORDS = words("if then else elif while until do { } !")
-# Commands whose arguments name targets: a deploy, release or publish target ships something.
-TARGET_RUNNERS = words("make just task mvn gradle gradlew rake invoke inv")
-SCRIPT_RUNNERS = words("npm pnpm yarn bun cargo poetry uv hatch")
-SHIP_TARGET_RE = re.compile(r"(?:^|[-_:.])(deploy|release|publish)(?:$|[-_:.])", re.I)
-TEST_SCRIPT_RE = re.compile(r"(?:run[_-])?(?:tests?|check|verify|lint|validate)(?:[_-]\w+)*\.(?:py|sh)\Z")
-# These match at the start of a command, so words quoted to grep or echo are not commands.
-RELEASE_RE = re.compile(r"(?:(?:npm|pnpm|yarn|cargo) publish|twine upload|gem push|docker push|goreleaser)\b")
-DEPLOY_RE = re.compile(
-    r"(?:(?:terraform|tofu) (?:apply|destroy|import|state (?:rm|mv|push))|pulumi (?:up|destroy)"
-    r"|kubectl (?:apply|delete|create|replace|patch|scale|rollout|edit|exec|drain|cordon|annotate|label|set)"
-    r"|helm (?:install|upgrade|uninstall|rollback)|(?:serverless|sls|sam) deploy|cdk (?:deploy|destroy)"
-    r"|vercel\b|netlify deploy|firebase deploy|ansible(?:-playbook)?\b|fly(?:ctl)? (?:deploy|destroy)|heroku\b"
-    r"|(?:gcloud|az) .*\b(?:create|delete|deploy|update|set|start|stop|add|remove)\b|docker (?:stack|service)\b)")
-MIGRATION_RE = re.compile(r"(?:alembic (?:upgrade|downgrade)|prisma (?:migrate|db push)|(?:rails|rake) db:"
-                          r"|(?:python[\d.]* )?\S*manage\.py (?:migrate|flush)|knex migrate|sequelize db:|flyway\b"
-                          r"|liquibase\b)")
-DB_CLIENTS = words("psql mysql mariadb sqlite3 mongosh mongo redis-cli")
-DB_WRITE_RE = re.compile(r"(?i)\b(?:drop|delete|truncate|update|alter|insert|flushall|flushdb|remove\()\b")
-# Running a hook script by hand, or importing the state modules, would let the model forge a grant.
-HOOK_SCRIPT_RE = re.compile(r"(?:\A|/)(?:mode_hook|audit_gate|fable_gate|verify_gate)\.py\Z"
-                            r"|(?:harness|prompt-orchestrator)[^\s'\"]*/scripts/gate\.py\Z")
-STATE_IMPORT_RE = re.compile(r"\b(?:import|from) +(?:ledger|rotation|mode_hook)\b")
-FETCHED_SCRIPT_RE = re.compile(r"\s*\$\(\s*(?:curl|wget)\b")
-HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)\n(.*?)^[ \t]*\2[ \t]*$", re.S | re.M)
-SEPARATORS = set(";&|()\n")
-
-
-# ---------------------------------------------------------------- shell syntax
-
-def substitutions(text: str) -> list[str]:
-    """The commands inside `$(...)` and backticks. Single quotes and comments keep text literal."""
-    found, i, single, double = [], 0, False, False
-    while i < len(text):
-        char = text[i]
-        if char == "\\" and not single:
-            i += 2
-            continue
-        if char == "'" and not double:
-            single = not single
-        elif char == '"' and not single:
-            double = not double
-        elif char == "#" and not (single or double) and (i == 0 or text[i - 1] in " \t\n;&|("):
-            end = text.find("\n", i)
-            i = len(text) if end < 0 else end
-            continue
-        elif not single and text.startswith("$(", i) and not text.startswith("$((", i):
-            depth, end = 1, i + 2
-            while end < len(text) and depth:
-                depth += {"(": 1, ")": -1}.get(text[end], 0)
-                end += 1
-            found.append(text[i + 2:end - 1])
-            i = end
-            continue
-        elif not single and char == "`" and text.find("`", i + 1) > i:
-            end = text.find("`", i + 1)
-            found.append(text[i + 1:end])
-            i = end + 1
-            continue
-        i += 1
-    return found
-
-
-def tokenize(command: str) -> list[str]:
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>()\n")
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    return list(lexer)
-
-
-def split_segments(tokens: list[str]):
-    """Yield (words, redirects, piped) per simple command."""
-    parts, redirects, piped = [], [], False
-    i = 0
-    while i < len(tokens):
-        token = tokens[i]
-        if token and set(token) <= SEPARATORS:
-            if parts or redirects:
-                yield parts, redirects, piped
-            parts, redirects, piped = [], [], token == "|"
-        elif token and set(token) <= set("<>&|") and ("<" in token or ">" in token):
-            following = tokens[i + 1] if i + 1 < len(tokens) else ""
-            if parts and parts[-1].isdigit():
-                parts.pop()
-            if ">" in token and not (token.endswith("&") and (following.isdigit() or following == "-")):
-                redirects.append((">>" in token, following))
-            i += 1
-        else:
-            parts.append(token)
-        i += 1
-    if parts or redirects:
-        yield parts, redirects, piped
-
-
-def plain(args: list[str]) -> list[str]:
-    return [a for a in args if not a.startswith("-")]
-
-
-def has_flag(args: list[str], *names: str) -> bool:
-    for arg in args:
-        for name in names:
-            if arg == name or arg.startswith(name + "="):
-                return True
-            if len(name) == 2 and name[0] == "-" and re.fullmatch(r"-[A-Za-z]+", arg) and name[1] in arg:
-                return True
-    return False
-
-
-def without_values(args: list[str], *flags: str) -> list[str]:
-    """Drop the named options together with their values."""
-    out, skip = [], False
-    for arg in args:
-        if skip or arg.split("=", 1)[0] in flags:
-            skip = not skip and "=" not in arg
-            continue
-        out.append(arg)
-    return out
-
-
 def expand(raw: str, env: Env) -> list[str]:
     if not any(c in raw for c in "*?["):
         return [raw]
@@ -469,11 +313,6 @@ def delete_verdict(args: list[str], env: Env) -> Verdict:
             out.append(command_verdict("local", {"delete"}, target=f"delete {path}") if whole
                        else path_verdict(item, env, "delete"))
     return combine(out) if out else local_write("delete")
-
-
-GIT_READ = words("status log diff show rev-parse ls-files ls-remote describe blame grep cat-file merge-base "
-                 "rev-list shortlog name-rev for-each-ref show-ref check-ignore diff-tree whatchanged "
-                 "count-objects var version help")
 
 
 def git_effect(sub: str, rest: list[str], dirty) -> str:
@@ -555,10 +394,6 @@ def git_verdict(args: list[str], env: Env) -> Verdict:
     return v
 
 
-FORGE_READ = words("view list status diff checks watch checkout download")
-FORGE_DEPLOY = words("workflow run secret variable pipeline ci")
-
-
 def forge_verdict(cmd: str, args: list[str]) -> Verdict:
     target = " ".join([cmd, *args])[:160]
     args = without_values(args, "-R", "--repo", "--hostname")
@@ -607,7 +442,7 @@ def http_verdict(cmd: str, args: list[str], env: Env) -> Verdict:
 def docker_verdict(args: list[str]) -> Verdict:
     sub, verb = (plain(args) + ["", ""])[:2]
     target = " ".join(["docker", *args])[:160]
-    if sub in words("ps images logs inspect version info stats top port history search") \
+    if sub in DOCKER_READ \
             or (sub == "compose" and verb in ("ps", "logs", "config", "version")):
         return read_only(target)
     if sub in ("rm", "rmi") or verb in ("rm", "prune") \
@@ -701,8 +536,6 @@ def shell_verdict(cmd: str, args: list[str], env: Env, piped: bool, depth: int, 
     else:
         script = next((args[i + 1] for i, a in enumerate(args[:-1]) if re.fullmatch(r"-[a-z]*c", a)), None)
     if script is not None:
-        if FETCHED_SCRIPT_RE.match(script):
-            return command_verdict("remote", {"remote-exec"}, target=f"run a downloaded script: {target}")
         return bash_verdict(script, env, depth + 1)
     files = plain(args)
     if files:
@@ -863,13 +696,16 @@ def bash_verdict(command: str, env: Env, depth: int = 0) -> Verdict:
             nested.append(forging("python heredoc"))
         elif not quoted:  # the shell expands substitutions in an unquoted body
             nested.extend(bash_verdict(sub, env, depth + 1)
-                          for sub in substitutions(body.replace("'", " ").replace('"', " ")))
+                          for sub in substitutions(body.replace("'", " ").replace('"', " "))[0])
         return match.group(3)
 
     text = re.sub(r"(?m)^[ \t]*#.*$", "", HEREDOC_RE.sub(strip_heredoc, command))
-    nested += [bash_verdict(sub, env, depth + 1) for sub in substitutions(text)]
+    if FETCHED_SCRIPT_RE.search(text):
+        nested.append(command_verdict("remote", {"remote-exec"}, target=f"run a downloaded script: {command[:100]}"))
+    inner, outer = substitutions(text)
+    nested += [bash_verdict(sub, env, depth + 1) for sub in inner]
     try:
-        tokens = tokenize(text.replace("`", " ; "))
+        tokens = tokenize(outer)
     except ValueError:
         return combine([*nested, unknown(command[:160], env)])
     verdicts, cwd = list(nested), env.cwd
@@ -906,24 +742,6 @@ def apply_rules(verdict: Verdict, command: str, env: Env) -> Verdict:
 
 
 # ---------------------------------------------------------------- tools
-
-READ_TOOLS = words("Read Grep Glob LS NotebookRead WebSearch WebFetch ToolSearch TodoWrite AskUserQuestion "
-                   "ExitPlanMode EnterPlanMode Skill BashOutput TaskOutput TaskList TaskGet ListMcpResourcesTool "
-                   "ReadMcpResourceTool")
-INTERNAL_TOOLS = words("Agent Task Workflow EnterWorktree ExitWorktree KillShell TaskStop TaskCreate TaskUpdate "
-                       "SendMessage")
-TIMER_TOOLS = words("CronCreate CronDelete ScheduleWakeup Monitor RemoteTrigger")
-READ_WORDS = words("get list search read query find view describe fetch show check inspect analyze screenshot "
-                   "guide about help count compare lookup zoom preview console network tabs wait")
-CLASS_WORDS = {
-    **dict.fromkeys(("send", "reply", "comment", "post", "publish", "share", "invite"), "message"),
-    **dict.fromkeys(("delete", "trash", "remove", "destroy", "drop", "uninstall", "discard", "clean", "wipe"),
-                    "delete"),
-    **dict.fromkeys(("pay", "purchase", "buy", "charge"), "spend"),
-    **dict.fromkeys(("cloud", "remote"), "remote-exec"),
-    "merge": "merge", "deploy": "deploy", "release": "release",
-}
-BROWSER_SERVERS = words("Claude_Browser claude-in-chrome plugin_browser-use_browser-use computer-use")
 
 
 def mcp_verdict(tool: str, tool_input: dict, env: Env) -> Verdict:

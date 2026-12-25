@@ -40,8 +40,11 @@ without the new gates. Install stages the files first and places the staged file
 libraries before hook entry points. During a folder swap the hook path would be missing for a moment,
 and Python would exit 2, which Claude Code treats as a block.
 
-Uninstall removes the install folder. Running Claude sessions that still hold the hook entries would
-then get exit 2 on tool calls, so close running sessions before an uninstall.
+Uninstall removes the install folder and leaves no-op stubs at the hook script paths. Open sessions
+keep the loaded hook commands, and Python exits 2 on a missing script.
+
+Before an overwrite of a git-ignored file, the gate copies the old content to
+`~/.local/state/prompt-orchestrator/backups/files/<session>/`. No job prunes the copies.
 
 ## Hook facts probed on 2026-12-25
 

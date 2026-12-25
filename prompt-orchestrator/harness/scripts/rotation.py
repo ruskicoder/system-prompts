@@ -259,7 +259,8 @@ def steps(ctx: ledger.Ctx) -> str:
 
 def blocked_reason(ctx: ledger.Ctx, st: dict | None) -> str:
     if handed_over(ctx):
-        head = "harness rotation: this session handed over and is retired."
+        head = ("harness rotation: this session handed over and is retired. If no successor will start, the user "
+                "can type 'harness rotate: off'.")
     elif st and st["pct"] is not None:
         head = f"harness rotation: context {st['pct']:.0f}% reached the {st['block']:.0f}% block."
     else:

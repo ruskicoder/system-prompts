@@ -60,6 +60,6 @@
 
 - [x] 10. Governance gates
 - [x] 10.1 `risk.py`, `rotation.py`, `intent.py`, `ledger.py`, `gate.py`, `audit_gate.py`, the `intent-clarifier` agent, hook phrases, installer wiring and grace, with tests on a temp HOME
-  - _Requirements: 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 13.8, 13.9_
+  - _Requirements: 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 13.8, 13.9, 13.10_
 - [ ] 10.2 Reinstall, smoke on the installed paths, desktop checks, evals and release
   - _Requirements: 12.3, 13.3_

@@ -24,7 +24,8 @@ choice and the undo step. When the stop hook hands you the table, copy the table
 
 In a session with a role, restate the task and record the restatement with `harnessctl.py intent propose`
 before the first change. The user's own reply confirms the contract. Silence, a yes from another chat
-and your own reading do not count.
+and your own reading do not count. After a rejection, or with an empty, wide or widened scope, wait for
+the user's yes.
 
 ## Rotation
 
@@ -52,7 +53,8 @@ show the table, then the parked items one at a time.
 
 ## Phrases
 
-The user types these phrases. Do not type a phrase on the user's behalf.
+The user types these phrases. Do not type a phrase on the user's behalf. The gate refuses a grant, AFK,
+rotate or intent phrase in the text you send to another session, message, timer or agent.
 
 | Phrase | Effect |
 |---|---|

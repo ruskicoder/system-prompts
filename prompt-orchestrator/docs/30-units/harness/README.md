@@ -57,9 +57,12 @@ open and stay silent when nothing applies.
 |---|---|---|
 | Blast radius | score five factors per tool call; log T2, ask on T3, deny T3 in a subagent | `[risk]` with `mode`, `unknown_bash_tier`, `rules` |
 | Rotation | warn at 55 and 60 percent, block and drive the handover at 65; upper mode 65, 70, 75; ceiling 75 in code | `[rotation]` with `warn_pcts`, `block_pct`, `upper_warn_pcts`, `upper_block_pct`, `block_sessions`, `budget_tokens` |
-| Intent | in role sessions, require a recorded contract, confirmed by the user's reply when the scope is wide | `[intent]` with `mode`, `max_scope_entries`, `affirmatives` |
+| Intent | in role sessions, require a recorded contract, confirmed by the user's reply when the scope is empty, wide, widened or rejected | `[intent]` with `mode`, `max_scope_entries`, `affirmatives` |
 | Decisions | push the unreported rows into the chat at Stop | none |
 | AFK | park T3, drift and unconfirmed intent; replay when AFK ends | `[afk]` with `max_hours`, `clarify_tier`, `clarify_frontier`, `clarify_max_runs` |
+
+Repo config may only tighten a gate. `enabled`, `budget_tokens`, the handover tool lists and the
+affirmative words are read from the user config alone.
 
 Turn the gates off with `[rotation] enabled = false`, `mode = "off"` in `[risk]` and `[intent]`, or the
 environment variable `PO_HARNESS_GATES=off`.
@@ -69,7 +72,10 @@ Limits:
 - The Bash table guards against accidents, and a script can evade the table.
 - Wrong readings inside the declared scope stay invisible to the gates.
 - The hooks see the window size on tool calls and at Stop. CLI 2.1.317 sends no size, so the gates then
-  rely on the status line cache or `budget_tokens`, and advise without blocking when both are absent.
+  take the status line cache, else `budget_tokens`, else 200000 tokens for Haiku and 1000000 for other
+  models. On that CLI, a 200k window on another model blocks late.
+- Text that reaches another session through a file, such as `claude -p` reading a prompt from disk, can
+  still carry a user-only phrase.
 
 ## Per-tool support
 
