@@ -134,7 +134,8 @@ def successor_start(ctx: ledger.Ctx, tool_input: dict) -> bool:
     return (not set(tool_input) - START_KEYS
             and str(tool_input.get("prompt", "")).strip() == rotation.takeover_line(ctx.lineage["id"])
             and " ".join(str(tool_input.get("background", "")).split()) == rotation.SUCCESSOR_BACKGROUND
-            and tool_input.get("initiation") == "user_asked" and tool_input.get("context") in (None, "fresh")
+            and tool_input.get("initiation") in ("user_asked", "own_initiative")
+            and tool_input.get("context") in (None, "fresh")
             and not tool_input.get("use_worktree"))
 
 

@@ -85,6 +85,16 @@ The gate approves these calls without a permission prompt, and the user's permis
 - One plain `harnessctl.py rotate`, `intent`, `decide`, `park` or `parked` command for the session, with no chaining, redirect or expansion.
 - The successor start of a due rotation, in the printed form.
 
+## Successor start
+
+The start tool is called with `user_asked`. The desktop app refuses that value on a turn that a message
+or an automated event started, so the gate also accepts `own_initiative` and `offer`, which show a card.
+The session is retired when a successor claims the lineage, or at once for `user_asked`. Pending cards
+retire nothing, and the block stays on until the user clicks or relaxes rotation.
+
+Lineages made by `rotate snapshot` alone carry no role, so the contract and drift checks do not apply
+to the session or to the successors of the session.
+
 ## Focus keeper
 
 The gate records the latest plan or task list (`TodoWrite`, `TaskCreate`, `TaskUpdate`, the desktop

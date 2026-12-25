@@ -233,6 +233,10 @@ def governance_prompt(ctx: ledger.Ctx, data: dict, prompt: str) -> list[str]:
     words = h.own_words(prompt).strip()
     role = ROLE_RE.search(words)
     out = []
+    if role and ctx.ldir and not ctx.has_role:
+        ctx.lineage.update(auto=False, role=role.group(1).strip(" .!\"'"))
+        out.append(f"[harness rotation: lineage {ctx.lineage['id']} now has the role '{ctx.lineage['role']}'. Before "
+                   f"changes, record your reading of the task: {intent.propose_hint(rotation.ctl(), ctx.sid)}]")
     if role and not ctx.ldir:
         name = role.group(1).strip(" .!\"'")
         lineage = rotation.new_lineage(ctx, name, cwd)

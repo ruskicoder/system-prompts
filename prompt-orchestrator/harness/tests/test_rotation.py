@@ -148,13 +148,13 @@ class HardBlockTests(Gov):
     def test_successor_start_conditions(self):
         self.handover()
         for change, part in (({"prompt": "harness takeover: orch " + "x" * 600}, "takeover: orch"),
-                             ({"prompt": "harness takeover: orch\n" + "x" * 600}, "under 600"),
+                             ({"prompt": "harness takeover: orch\n" + "x" * 600}, "nothing else"),
                              ({"background": "y" * 700}, "under 600"),
                              ({"context": "fork"}, "fresh"),
                              ({"target": "cloud"}, "this machine"),
                              ({"permission_mode": "bypassPermissions"}, "permission_mode"),
                              ({"cwd": "/elsewhere"}, "cwd"),
-                             ({"initiation": "own_initiative"}, "user_asked"),
+                             ({"initiation": "later"}, "own_initiative"),
                              ({"prompt": "harness takeover: other"}, "takeover: orch")):
             found = self.gate(START_TOOL, {**START, **change})
             self.assertEqual("deny", self.decision(found), change)

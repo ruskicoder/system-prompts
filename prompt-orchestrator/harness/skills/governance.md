@@ -35,11 +35,15 @@ the four steps without asking.
 1. Run `harnessctl.py rotate snapshot`.
 2. Fill `charter.md` and the handover file.
 3. Run `harnessctl.py rotate check`.
-4. Start the successor with the line `harness takeover: <lineage>`.
+4. Start the successor with the line `harness takeover: <lineage>` as the whole prompt.
+
+For the start, use `initiation` `user_asked` first. When a message or an automated event started the
+turn, the app refuses `user_asked`. Then propose with `own_initiative` and the same values, and put the
+takeover line in the reply so the user can paste the line instead of clicking the card.
 
 In upper mode (`harness rotate: upper`) the warnings move to 65 and 70 percent and the block to 75. The
-block stays at or below 75 percent. Mark a claim `verified` with its evidence, and mark an unchecked
-claim `carried` with its source.
+block stays at or below 75 percent. End a checked claim with `Verified by <evidence>.` and an unchecked
+claim with `Carried from <source>.`
 
 ## Takeover
 
