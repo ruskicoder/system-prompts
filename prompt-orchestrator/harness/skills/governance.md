@@ -1,36 +1,43 @@
 ---
 name: governance
-description: Rules behind the harness governance hooks (blast radius, decision table, intent contract, context rotation, takeover, AFK, grants). Use when a hook message starts with 'harness', when rotating or taking over a session, or when the user types a harness phrase.
+description: Rules behind the harness governance hooks (the stop list, decision table, intent contract, context rotation, takeover, AFK). Use when a hook message starts with 'harness', when rotating or taking over a session, or when the user types a harness phrase.
 ---
 
 # Skill: Governance gates (Claude Code)
 
-Hooks enforce these rules. For a rotating session, the rotation steps replace core section O of the
-orchestrator, and the blast radius gate adds to core Stage 1.5. Gate messages carry the full
-`harnessctl.py` command and the session id.
+Hooks enforce these rules. The policy is that the agent gets the rights. Commit, push, merge, deploy,
+release, host access, installs, service restarts, messages and session starts run without asking, for the
+lead, builders and subagents alike. Run the actions the user's goal needs, and report the results.
 
-## Blast radius
+## What the harness stops
 
-The gate scores a tool call on reversibility, reach, outward effect, data loss and scope. T2 runs and
-lands in the decision log. T3 asks the user, and a subagent returns a T3 action to the lead as an open
-issue. Do not work around a refusal.
+- Recursive delete of a filesystem root, a home folder, a system folder or a whole repository, also over
+  `ssh` or under `sudo`.
+- `mkfs`, `wipefs`, `dd` or a redirect onto a block device.
+- Destroying a volume, pool, VM or container, and dropping or truncating a database.
+- Force push or deletion of a default branch.
+- Writes to the harness state and config, and to Claude hook settings.
+
+The user is asked when present with permission prompts on. In bypass mode and AFK the call is denied or
+parked. Do not work around a stop. Say what you need and why.
 
 ## Decisions
 
-The gate logs T2 actions. For a choice that no tool call shows, run `harnessctl.py decide` with the
-choice and the undo step. When the stop hook hands you the table, copy the table verbatim into the reply.
+Outward and hard-to-undo actions land in the decision table. For a choice that no tool call shows, run
+`harnessctl.py decide` with the choice and the undo step. When the stop hook hands you the table, copy the
+table verbatim into the reply. Decide low-level choices yourself and report the choices in the table.
 
 ## Intent
 
-In a session with a role, restate the task and record the restatement with `harnessctl.py intent propose`
-before the first change. The user's own reply confirms the contract. Silence, a yes from another chat
-and your own reading do not count. After a rejection, or with an empty, wide or widened scope, wait for
-the user's yes.
+Do not ask the user to restate or confirm read-only work or low-level choices. In a session with a role,
+outside bypass mode, record your reading of the task with `harnessctl.py intent propose` before the first
+file change. The check skips reads and subagents, and in bypass mode the check only logs. The yes in
+the user's own words confirms a contract, and after a rejection or a wide scope the change waits for one.
 
 ## Rotation
 
-The gate warns at 55 and 60 percent of the window. At 65 percent the gate allows the handover steps. Run
-the four steps without asking.
+The gate warns at 55 and 60 percent of the window. At 65 percent the gate allows the handover steps, reads,
+messages, and commit and push of existing work. Run the four steps without asking.
 
 1. Run `harnessctl.py rotate snapshot`.
 2. Fill `charter.md` and the handover file.
@@ -48,7 +55,8 @@ claim with `Carried from <source>.`
 ## Takeover
 
 Read the handover and the Read first paths, run the Verify first steps, write the receipt, then run
-`harnessctl.py rotate verify`. Change nothing before the pass.
+`harnessctl.py rotate verify`. File edits and subagents wait for the pass, and reads, host access, commits
+and pushes run.
 
 ## AFK
 
@@ -63,8 +71,8 @@ the handover are built from the list.
 
 ## Phrases
 
-The user types these phrases. Do not type a phrase on the user's behalf. The gate refuses a grant, AFK,
-rotate or intent phrase in the text you send to another session, message, timer or agent.
+The user types these phrases. Do not type a phrase on the user's behalf. The gate refuses an AFK, rotate,
+intent or bypass phrase in the text you send to another session, message, timer or agent.
 
 | Phrase | Effect |
 |---|---|
@@ -72,5 +80,5 @@ rotate or intent phrase in the text you send to another session, message, timer 
 | `harness takeover: <lineage>` | claims a handover in a fresh session |
 | `harness rotate: now`, `defer`, `off`, `upper`, `normal` | forces, delays, relaxes or widens rotation |
 | `harness afk: on`, `until HH:MM`, `<N>h`, `off` | starts or ends AFK |
-| `harness grant: <classes> until <time>` | allows T3 classes (`push`, `merge`, `deploy`, `release`, `message`, `delete`, `remote-exec`, `spend`) |
+| `harness bypass: off`, `on` | turns the intent check and the decision log off or on, for this work and its successors |
 | `harness intent: off` | stops the contract checks for this work |

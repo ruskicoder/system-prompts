@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from gov import Gov
+from gov import STOPPED, Gov
 
 import focus
 import ledger
@@ -133,7 +133,7 @@ class FocusTests(Gov):
         ctx.scope["focus"] = {"plan": [{"no": "keys"}]}
         ctx.save()
         self.assertPasses(self.gate(PLAN, {"advance": True}))
-        self.assertEqual("ask", self.decision(self.bash("git push")))
+        self.assertEqual("ask", self.decision(self.bash(STOPPED)))
         self.prompt("status?")
         self.assertEqual({}, self.stop("done"))
 

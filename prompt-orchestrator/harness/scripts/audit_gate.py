@@ -113,7 +113,7 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict:
                                  for t in [*(data.get("background_tasks") or []), *(data.get("session_crons") or [])]]
     cwd = data.get("cwd")
     cfg = h.table("rotation", cwd)
-    push = rotation.stop_block(ctx, data, cfg) if cfg["enabled"] else ""
+    push = rotation.stop_block(ctx, data, cfg) if rotation.enabled(ctx, cwd) else ""
     reason, message = "", ""
     if h.table("risk", cwd)["mode"] != "off" or h.table("intent", cwd)["mode"] != "off":
         note_assumption(ctx, str(data.get("last_assistant_message") or ""))

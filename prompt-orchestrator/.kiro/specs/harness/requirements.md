@@ -191,13 +191,13 @@ The harness saves tokens moderately without starving work: it spends unused quot
 
 #### Acceptance Criteria
 
-1. WHEN a tool call scores T3 in an attended session THE gate SHALL return `ask` with the blast radius line, and THE gate SHALL NOT return `allow`. <!-- prose-allow -->
-2. WHEN a tool call scores T3 in a subagent THE gate SHALL deny the call.
+1. THE gates SHALL let commits, pushes, merges, deploys, releases, host access, installs, service restarts, messages and session starts run for sessions and subagents. <!-- prose-allow -->
+2. WHEN a call is on the catastrophic list or writes harness state, config or hook settings, THE gate SHALL ask an attended user with permission prompts on, and SHALL deny otherwise. <!-- prose-allow -->
 3. WHEN context reaches the block percentage THE gate SHALL deny tools other than the handover steps, and THE Stop hook SHALL push the rotation at most twice per turn.
 4. THE block percentage SHALL NOT exceed 75 under any setting, defer, grant or mode. <!-- prose-allow -->
 5. WHEN a successor types the takeover line THE hooks SHALL inject the charter verbatim and hold writes, spawns, messages and timers until `rotate verify` passes.
 6. THE intent contract SHALL be confirmed only by the user's own words, and THE gate SHALL refuse user-only phrases in model-written input. <!-- prose-allow -->
-7. WHILE AFK is on THE gates SHALL park T3, drift and unconfirmed intent and SHALL NOT ask the user. <!-- prose-allow -->
+7. WHILE AFK is on THE gates SHALL park stopped calls, drift and unconfirmed intent and SHALL NOT ask the user. <!-- prose-allow -->
 8. THE hooks SHALL NOT deny or prompt a session that started before the install, unless the user opts in with a role or a takeover. <!-- prose-allow -->
 9. THE hooks SHALL exit 0 on internal errors.
 10. THE repo config SHALL NOT loosen a gate. <!-- prose-allow -->

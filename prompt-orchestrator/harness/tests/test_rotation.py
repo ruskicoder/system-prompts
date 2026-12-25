@@ -5,7 +5,7 @@ import json
 import time
 import unittest
 
-from gov import WINDOW, Gov
+from gov import WINDOW, WORK, Gov
 from test_harness import h
 
 import ledger
@@ -67,7 +67,7 @@ class SensorTests(Gov):
         self.hook("statusline.py", {"session_id": "s1", "context_window": {"context_window_size": WINDOW,
                                                                            "used_percentage": 1}})
         self.percent(90)
-        self.assertEqual("deny", self.decision(self.bash("ls", window=None)))
+        self.assertEqual("deny", self.decision(self.bash(WORK, window=None)))
 
 
 class ThresholdTests(Gov):
@@ -90,12 +90,12 @@ class ThresholdTests(Gov):
         self.percent(62)
         self.assertIsNone(self.bash("ls"))
         self.percent(66)
-        self.assertIsNone(self.decision(self.bash("ls")))
+        self.assertIsNone(self.decision(self.bash(WORK)))
         self.percent(76)
-        self.assertEqual("deny", self.decision(self.bash("ls")))
+        self.assertEqual("deny", self.decision(self.bash(WORK)))
         self.assertIn("upper mode off", self.prompt("harness rotate: normal"))
         self.percent(66)
-        self.assertEqual("deny", self.decision(self.bash("ls")))
+        self.assertEqual("deny", self.decision(self.bash(WORK)))
 
     def test_upper_mode_ignores_quotes_and_negation(self):
         for text in ('the doc says "work up to the upper limit"', "do not work up to the upper limit"):
@@ -107,21 +107,21 @@ class ThresholdTests(Gov):
         self.percent(74)
         self.assertIsNone(self.bash("ls"))
         self.percent(75)
-        self.assertEqual("deny", self.decision(self.bash("ls")))
+        self.assertEqual("deny", self.decision(self.bash(WORK)))
 
     def test_lineage_setting_leaves_ordinary_sessions_to_the_ceiling(self):
         h.write_user_config({"rotation": {"block_sessions": "lineage", "block_pct": 80}})
         self.percent(70)
-        self.assertIsNone(self.decision(self.bash("ls")))
+        self.assertIsNone(self.decision(self.bash(WORK)))
         self.percent(76)
-        self.assertEqual("deny", self.decision(self.bash("ls")))
+        self.assertEqual("deny", self.decision(self.bash(WORK)))
 
 
 class HardBlockTests(Gov):
     def test_05_the_whole_rotation_runs_at_the_block(self):
         """A session with no role: snapshot, write, check, start. No step is denied."""
         self.percent(66)
-        denied = self.bash("ls")
+        denied = self.bash(WORK)
         self.assertEqual("deny", self.decision(denied))
         self.assertIn("rotate snapshot", denied["permissionDecisionReason"])
         self.assertEqual("deny", self.decision(self.write(self.repo / "src" / "a.py")))
@@ -143,7 +143,7 @@ class HardBlockTests(Gov):
         result = self.ctl("rotate", "check")
         self.assertEqual(0, result.returncode, result.stdout)
         self.assertIsNone(self.gate(START_TOOL, start))
-        self.assertEqual("deny", self.decision(self.bash("ls")))
+        self.assertEqual("deny", self.decision(self.bash(WORK)))
 
     def test_successor_start_conditions(self):
         self.handover()
@@ -242,7 +242,6 @@ class HandoverTests(Gov):
 
     def test_snapshot_holds_the_mechanical_block(self):
         folder = self.role()
-        self.prompt("harness grant: push until 2h")
         self.write_transcript(30_000, extra=[
             {"type": "assistant", "message": {"content": [
                 {"type": "tool_use", "id": "a1", "name": "Agent", "input": {"description": "review the parser"}},
@@ -250,7 +249,7 @@ class HandoverTests(Gov):
             {"type": "system", "subtype": "compact_boundary"}])
         self.assertEqual(0, self.ctl("rotate", "snapshot").returncode)
         text = (folder / "001-handover.md").read_text()
-        for part in ("please fix the parser", "review the parser", "/x/y.py", "compactions: 1", "push until",
+        for part in ("please fix the parser", "review the parser", "/x/y.py", "compactions: 1", 
                      "branch: main", "charter sha256", "AFK: off"):
             self.assertIn(part, text)
 
@@ -266,17 +265,15 @@ class HandoverTests(Gov):
         self.assertIn("already claimed", self.successor("s3"))
         self.assertEqual("s2", h.read_json(folder / "state.json")["holder"])
 
-    def test_successor_inherits_upper_mode_grants_and_afk(self):
+    def test_successor_inherits_upper_mode_and_afk(self):
         folder = self.role()
         self.prompt("harness rotate: upper")
-        self.prompt("harness grant: push until 2h")
         self.prompt("harness afk: 2h")
         self.fill(folder)
         out = self.successor()
         self.assertIn("upper mode on", out)
         scope = self.ctx("s2").scope
         self.assertTrue(scope["upper"])
-        self.assertEqual({"push"}, ledger.granted(scope))
         self.assertTrue(ledger.afk_active(scope))
 
     def test_09_verify_gate_read_proof_and_cap(self):
@@ -291,10 +288,10 @@ class HandoverTests(Gov):
 
         self.assertEqual("deny", call("Write", {"file_path": str(self.repo / "src" / "a.py")}))
         self.assertEqual("deny", call("Agent", {"subagent_type": "reviewer"}))
-        self.assertEqual("deny", call("CronCreate", {}))
-        self.assertEqual("deny", call(START_TOOL, {"prompt": "other work"}))
-        self.assertEqual("deny", call("Bash", {"command": "git commit -am x"}))
-        self.assertEqual("deny", call("Bash", {"command": "git stash"}))
+        self.assertIsNone(call("CronCreate", {}))  # timers and session starts run while verifying
+        self.assertIsNone(call(START_TOOL, {"prompt": "other work"}))
+        self.assertIsNone(call("Bash", {"command": "git commit -am x"}))  # commits run while verifying
+        self.assertIsNone(call("Bash", {"command": "ssh host docker ps"}))
         self.assertIsNone(call("Bash", {"command": "git status && python3 -m unittest"}))
         first = self.ctl("rotate", "verify", sid="s2")
         self.assertEqual(1, first.returncode)
@@ -321,7 +318,7 @@ class HandoverTests(Gov):
         self.handover()
         self.successor()
         self.percent(20)
-        found = self.bash("ls")
+        found = self.bash(WORK)
         self.assertEqual("deny", self.decision(found))
         self.assertIn("handed over", found["permissionDecisionReason"])
 

@@ -8,9 +8,8 @@ def words(text: str) -> frozenset:
     return frozenset(text.split())
 
 
-CONTROL_PATHS = ("**/.harness.toml", "**/.claude/settings*.json", "**/.claude/hooks/**")
-CLAUDE_CONTROL = ("settings*.json", "hooks/**", "agents/**", "skills/**", "commands/**", "plugins/**",
-                  "workflows/**", "CLAUDE.md", "AGENTS.md", "HARNESS.md")
+CONTROL_PATHS = ("**/.claude/settings*.json", "**/.claude/hooks/**")
+CLAUDE_CONTROL = ("settings*.json", "hooks/**")
 OWN_CTL = ("rotate", "intent", "decide", "park", "parked", "risk", "show", "profiles")
 NO_UNDO = "none from this machine"
 BACKUP_MAX = 10 * 1024 * 1024
@@ -18,7 +17,7 @@ READ_VERBS = words("""ls cat head tail less more grep egrep fgrep rg wc file sta
 whoami id date uname hostname printenv ps top free uptime diff cmp comm uniq cut tr paste join jq tree realpath
 readlink basename dirname sha256sum sha1sum md5sum cksum true false test [ [[ cd pushd popd sleep nl column xxd
 od hexdump strings man help history seq expr bc yes read export set unset local declare lsof ss netstat dig
-nslookup ping for case esac fi done return exit break continue wait jobs shellcheck cloc tokei nproc lscpu lsblk
+nslookup ping pgrep pidof pstree for case esac fi done return exit break continue wait jobs shellcheck cloc tokei nproc lscpu lsblk
 vmstat iostat journalctl ssh-keygen""")
 TEST_VERBS = words("pytest tox nox jest vitest mocha eslint ruff mypy tsc flake8 pylint phpunit rspec")
 TEST_SUBCOMMANDS = {
@@ -72,8 +71,8 @@ STATE_IMPORT_RE = re.compile(r"\b(?:import|from) +(?:ledger|rotation|mode_hook)\
 FETCHED_SCRIPT_RE = re.compile(r"\b(?:eval|(?:ba|z)?sh\s+-[a-z]*c)\s+[\"']?\$\(\s*(?:curl|wget)\b")
 GIT_READ = words("status log diff show rev-parse ls-files ls-remote describe blame grep cat-file merge-base "
                  "rev-list shortlog name-rev for-each-ref show-ref check-ignore diff-tree whatchanged "
-                 "count-objects var version help")
-FORGE_READ = words("view list status diff checks watch checkout download")
+                 "count-objects var version help ls-tree merge-tree check-attr show-branch range-diff cherry verify-commit verify-tag")
+FORGE_READ = words("view list ls status diff checks watch checkout download tasks log logs trace search get")
 FORGE_DEPLOY = words("workflow run secret variable pipeline ci")
 READ_TOOLS = words("Read Grep Glob LS NotebookRead WebSearch WebFetch ToolSearch TodoWrite AskUserQuestion "
                    "ExitPlanMode EnterPlanMode Skill BashOutput TaskOutput TaskList TaskGet ListMcpResourcesTool "
@@ -97,3 +96,44 @@ ASSIGNMENT_RE = re.compile(r"([A-Za-z_]\w*)=(.*)", re.S)
 VARIABLE_RE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
 MKTEMP_RE = re.compile(r"(?:\A|[\s;&|(])([A-Za-z_]\w*)=[\"']?\$\(\s*mktemp\b")
 DECLARING = words("export local declare readonly")
+
+# ssh, docker exec and kubectl exec: the far command has to be read-only as a whole.
+SSH_VALUE_FLAGS = "BbcDEeFIiJLlmOoPpQRSWw"
+SSH_LOCAL_FLAGS = "RLDOWw"  # forwards, tunnels and control commands change something whatever runs
+SSH_DANGEROUS_OPTION_RE = re.compile(r"\s*(?:proxycommand|localcommand|permitlocalcommand|knownhostscommand"
+                                     r"|remotecommand|localforward|remoteforward|dynamicforward)\b", re.I)
+EXEC_VALUE_FLAGS = ("-e", "--env", "-u", "--user", "-w", "--workdir", "--env-file", "--detach-keys", "--index")
+KUBE_VALUE_FLAGS = ("-n", "--namespace", "--context", "--kubeconfig", "--cluster", "-c", "--container")
+DOCKER_VALUE_FLAGS = ("-H", "--host", "--context", "-f", "--file", "-p", "--project-name")
+LOCALHOST_RE = re.compile(r"(?:\A|[/\s@])(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/\s]|\Z)")
+# A command that reads here can still write on the far side with these arguments.
+REMOTE_UNSAFE = {
+    "find": r"-(?:delete|exec|execdir|ok|okdir|fprint|fprintf|fls)\b",
+    "sort": r"(?:\A|\s)(?:-[a-zA-Z]*o|--output|--compress-program)",
+    "tree": r"(?:\A|\s)-o\b", "xxd": r"(?:\A|\s)-r\b", "file": r"(?:\A|\s)-C\b",
+    "ss": r"(?:\A|\s)(?:-[a-zA-Z]*K|--kill)", "rg": r"--pre\b|--hostname-bin",
+    "journalctl": r"--(?:vacuum|rotate|flush|sync|relinquish|smart-relinquish|setup-keys|update-catalog)",
+    "date": r"(?:\A|\s)(?:-s|--set)\b|(?:\A|\s)\d{8}",
+    "git": r"(?:\A|\s)(?:-c(?!\s+(?:safe\.|color\.|core\.quotepath|core\.abbrev|log\.|i18n\.))|--output|--ext-diff"
+           r"|--textconv|-O\S*|--open-files-in-pager|--exec-path)(?:[\s=]|\Z)",
+    "awk": r"system\s*\(|getline|>|\|", "less": r"(?:\A|\s)\+", "more": r"(?:\A|\s)\+",
+    "kubectl": r"\bconfig (?!view|current-context|get-)", "history": r"(?:\A|\s)-",
+}
+REMOTE_NEVER = words("man ssh-keygen")
+FORGE_VALUE_FLAGS = ("-R", "--repo", "--hostname", "-H", "--host", "--login", "--remote", "-r")
+GIT_BRANCH_LISTING = ("--list", "-l", "-a", "--all", "-r", "--remotes", "--contains", "--no-contains", "--merged",
+                      "--no-merged", "--points-at", "--show-current", "--format", "--sort", "-v", "--verbose")
+# Proxmox: these subcommands of pct and qm only look.
+GUEST_READS = words("list status config df listsnapshot cpusets pending help agent")
+# A sed script that writes a file or runs a command: the `w`, `W` and `e` commands and `s///w`, `s///e`.
+SED_WRITES_RE = re.compile(r"(?:\A|[;{}\n])\s*(?:[\d$,~+ ]|/[^/]*/)*\s*!?\s*[wWe](?:\s|\Z)"
+                           r"|s(.)(?:\\.|(?!\1).)*\1(?:\\.|(?!\1).)*\1[0-9a-zA-Z]*[we]")
+STDIN_SHELL_RE = re.compile(r"\s*(?:sudo\s+)?(?:timeout\s+\S+\s+)?(?:ba|z|da)?sh(?:\s+-[a-z]+)*(?:\s+--)?\s*")
+FAR_HEREDOC_RE = re.compile(r"\bssh\b|\b(?:pct|docker|podman|kubectl)\b.*\bexec\b")
+# `docker <noun> <verb>` that only looks, and the other read-only forms of admin tools.
+DOCKER_NOUNS = words("image container network volume system buildx context node service")
+DOCKER_NOUN_READS = words("ls list inspect df history logs ps port stats top version")
+IP_CHANGES = words("add del delete set flush replace change up down")
+TOOL_READS = {"headscale": words("version help"), "tailscale": words("status version ip ping netcheck whois"),
+              "wg": words("show showconf")}
+NOT_HELPABLE = words("bash sh zsh dash eval source . python python3 node ssh sudo xargs env")

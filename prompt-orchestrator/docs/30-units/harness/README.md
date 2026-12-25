@@ -50,40 +50,41 @@ triggers the frontier tier.
 
 ## Governance gates
 
-The gates run in Claude Code only, and only for sessions that started after the install. Hooks fail
-open and stay silent when nothing applies.
+The gates run in Claude Code only, for sessions that started after the install. Hooks fail open and stay
+silent when nothing applies. The policy is that the agent gets the rights. Commits, pushes, merges,
+deploys, releases, host access, installs, service restarts, messages and session starts run in the three
+permission mode, for sessions and subagents.
 
-| Gate | What the hooks do | Config table |
+| Stopped | Attended, permissions on | Bypass mode | AFK |
+|---|---|---|---|
+| Catastrophic list (`catastrophe.py`) | ask | deny | deny and park |
+| Harness state, config and hook settings | ask | deny | deny and park |
+
+The catastrophic list holds recursive delete of a filesystem root, home, system folder or whole repository
+(also over `ssh` and `sudo`), writes to a block device, destroying a volume, pool, VM or container,
+dropping or truncating a database, and force push or deletion of a default branch.
+
+| Feature | What the hooks do | Config |
 |---|---|---|
-| Blast radius | score five factors per tool call; log T2, ask on T3, deny T3 in a subagent | `[risk]` with `mode`, `unknown_bash_tier`, `rules` |
-| Rotation | warn at 55 and 60 percent, block and drive the handover at 65; upper mode 65, 70, 75; ceiling 75 in code | `[rotation]` with `warn_pcts`, `block_pct`, `upper_warn_pcts`, `upper_block_pct`, `block_sessions`, `budget_tokens` |
-| Intent | in role sessions, require a recorded contract, confirmed by the user's reply when the scope is empty, wide, widened or rejected | `[intent]` with `mode`, `max_scope_entries`, `affirmatives` |
-| Decisions | push the unreported rows into the chat at Stop | none |
-| Focus | remind the model of the open work when a prompt arrives; push once at Stop after a status answer | `[focus]` with `enabled`, user config only |
-| AFK | park T3, drift and unconfirmed intent; replay when AFK ends | `[afk]` with `max_hours`, `clarify_tier`, `clarify_frontier`, `clarify_max_runs` |
+| Decision table | row for outward or hard-to-undo actions and for `decide`; pushed into the chat at Stop | none |
+| Rotation | warn at 55 and 60 percent, block at 65, upper mode 65, 70, 75, ceiling 75 in code; reads, commit, push and messages still run at the block | `[rotation]` |
+| Intent | outside bypass mode, role sessions record a reading before file changes; in bypass mode drift is noted | `[intent]` |
+| Focus | remind the model of the open work; push once at Stop after a status answer | `[focus]`, user config only |
+| AFK | park stopped calls and drift, replay after AFK | `[afk]` |
+| Project off | `[projects."<git root>"] gates = "off"` in the user config, or `harness bypass: off`, drops intent and the log; the stops and rotation stay | `[bypass] off_keeps_rotation` |
 
-Repo config may only tighten a gate. `enabled`, `budget_tokens`, the handover tool lists and the
-affirmative words are read from the user config alone.
-
-Turn the gates off with `[rotation] enabled = false`, `mode = "off"` in `[risk]` and `[intent]`, or the
-environment variable `PO_HARNESS_GATES=off`.
+Turn the gates off with `[risk] mode = "off"`, `[rotation] enabled = false`, `[intent] mode = "off"` or
+`PO_HARNESS_GATES=off`. Repo config may only tighten a gate.
 
 Limits:
 
-- The Bash table guards against accidents, and a script can evade the table.
-- Wrong readings inside the declared scope stay invisible to the gates.
+- The lists guard against accidents, and a script can get past the lists.
+- Bash paths behind unknown variables are not judged.
 - The hooks see the window size on tool calls and at Stop. CLI 2.1.317 sends no size, so the gates then
   take the status line cache, else `budget_tokens`, else 200000 tokens for Haiku and 1000000 for other
   models. On that CLI, a 200k window on another model blocks late.
 - Text that reaches another session through a file, such as `claude -p` reading a prompt from disk, can
   still carry a user-only phrase.
-
-The gate approves these calls without a permission prompt, and the user's permission rules keep the rest.
-
-- Read of the session's lineage folder, and Write or Edit of the charter, handover and receipt by the holder.
-- Read of the handover's `Read first` files during verify, except private files (credentials, key files and hidden folders under the home folder).
-- One plain `harnessctl.py rotate`, `intent`, `decide`, `park` or `parked` command for the session, with no chaining, redirect or expansion.
-- The successor start of a due rotation, in the printed form.
 
 ## Successor start
 

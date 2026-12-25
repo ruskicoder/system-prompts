@@ -28,6 +28,8 @@ SNAPSHOT_MAX_AGE = 30 * 60
 PROMPT_MAX = 600
 INJECT_MAX = 9000
 STOP_CONTINUATIONS = 2
+MESSAGE_TOOLS = ("SendMessage", "mcp__ccd_session_mgmt__send_message")
+SAVING = frozenset({"commit", "git", "push"})
 INITIATIONS = (None, "user_asked", "own_initiative", "offer")
 ELSEWHERE_KEYS = ("host", "cwd", "environment", "preset", "repository", "permission_mode", "source_branch",
                   "branch_name")
@@ -210,6 +212,13 @@ def warn_line(ctx: ledger.Ctx, st: dict) -> str:
             "blocks other work and rotates this session. Finish the current step.]")
 
 
+def enabled(ctx: ledger.Ctx, cwd) -> bool:
+    """Rotation runs unless switched off, or the gates are off and the user chose to drop rotation too."""
+    if not h.table("rotation", cwd)["enabled"]:
+        return False
+    return h.table("bypass", cwd)["off_keeps_rotation"] or not ledger.gates_skipped(ctx, cwd)
+
+
 # ---------------------------------------------------------------- commands and steps
 
 def python_exe() -> str:
@@ -277,12 +286,22 @@ def blocked_reason(ctx: ledger.Ctx, st: dict | None) -> str:
         head = f"harness rotation: context {st['pct']:.0f}% reached the {st['block']:.0f}% block."
     else:
         head = "harness rotation: rotation was requested for this session."
-    return (f"{head} Only Read, Grep, Glob, charter and handover writes, `harnessctl.py rotate`, ToolSearch and "
-            f"the successor start tool run.\n{steps(ctx)}")
+    return (f"{head} Reads, commit and push, messages, the charter and handover writes, `harnessctl.py rotate` and "
+            f"the successor start still run.\n{steps(ctx)}")
 
 
-def allowed_when_blocked(tool: str, tool_input: dict, ctx: ledger.Ctx, cfg: dict) -> bool:
-    if tool in ("Read", "Grep", "Glob"):
+def saves_or_reads(tool: str, tool_input: dict, cwd) -> bool:
+    """A read, or (for Bash) staging, committing and pushing what exists."""
+    verdict = risk.evaluate(tool, tool_input, cwd)
+    if verdict.tier == 0:
+        return True
+    return tool == "Bash" and not verdict.writes and bool(verdict.classes) and verdict.classes <= SAVING
+
+
+def allowed_when_blocked(tool: str, tool_input: dict, ctx: ledger.Ctx, cfg: dict, cwd) -> bool:
+    """At the block and after a handover: the handover itself, reads and the report. At the block a
+    session can also commit and push, so a builder is not stranded."""
+    if tool in MESSAGE_TOOLS:
         return True
     if tool in WRITE_TOOLS:
         path = tool_input.get("file_path") or tool_input.get("notebook_path")
@@ -290,9 +309,14 @@ def allowed_when_blocked(tool: str, tool_input: dict, ctx: ledger.Ctx, cfg: dict
             return False
         real = Path(os.path.realpath(path))
         return real.parent == Path(os.path.realpath(ctx.ldir)) and bool(risk.LINEAGE_FILES.match(real.name))
-    if tool == "Bash":
-        return is_rotate_command(str(tool_input.get("command", "")))
-    return tool in cfg["handover_tools"] and tool not in cfg["takeover_gate_tools"]
+    if tool == "Bash" and is_rotate_command(str(tool_input.get("command", ""))):
+        return True
+    if tool in cfg["handover_tools"] and tool not in cfg["takeover_gate_tools"]:
+        return True
+    if handed_over(ctx):  # the successor owns the work now
+        verdict = risk.evaluate(tool, tool_input, cwd)
+        return verdict.tier == 0
+    return saves_or_reads(tool, tool_input, cwd)
 
 
 def is_successor_start(tool: str, tool_input: dict, cfg: dict, ctx: ledger.Ctx, rotating: bool) -> bool:
@@ -448,8 +472,6 @@ def bullet(items, limit: int = 50) -> str:
 def mechanical(ctx: ledger.Ctx, repo: dict, scan: dict, tokens, window, charter_sha: str) -> str:
     scope = ctx.scope
     used = f"{tokens} of {window}" if tokens else "unknown"
-    grants = [f"{', '.join(g['classes'])} until {dt.datetime.fromtimestamp(g['until']):%H:%M}"
-              for g in scope.get("grants", []) if g.get("until", 0) > time.time()]
     afk = scope.get("afk")
     away = f"until {dt.datetime.fromtimestamp(afk['until']):%H:%M}" if ledger.afk_active(scope) else "off"
     decided = [f"{r['id']} T{r['tier']} {r['decision']}" for r in ledger.decisions(ctx) if not r.get("reported")]
@@ -463,7 +485,8 @@ def mechanical(ctx: ledger.Ctx, repo: dict, scan: dict, tokens, window, charter_
         f"- branch: {repo['branch']}", f"- HEAD: {repo['head']}", "- dirty files:", bullet(repo["dirty"]),
         "- worktrees:", bullet(repo["worktrees"], 20), "- outstanding spawns and timers:",
         bullet(scan["spawns"] + scan["timers"] + background, 20), "- files touched:", bullet(scan["files"]),
-        f"- upper mode: {'on' if scope.get('upper') else 'off'}", "- grants:", bullet(grants), f"- AFK: {away}",
+        f"- upper mode: {'on' if scope.get('upper') else 'off'}", f"- AFK: {away}",
+        f"- gates: {scope.get('bypass') or 'by project'}",
         f"- intent contract: {contract.get('restate') or 'none'}"
         + (f" ({'confirmed' if contract.get('confirmed') else 'not confirmed'})" if contract else ""),
         "- open decisions:", bullet(decided, 30), "- parked items:", bullet(waiting, 30),

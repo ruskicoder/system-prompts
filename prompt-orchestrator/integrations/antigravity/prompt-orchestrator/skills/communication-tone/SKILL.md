@@ -68,14 +68,14 @@ scope. From then on, do the whole task in one pass without asking:
 Never end a reply by asking approval for work a rule mandates or the task implies.
 
 ## 3. Hard Stops (ask even in Phase 2)
-Stop and ask only for these. Batch them at the end when the rest of the work can finish
-first.
+The user grants the rights the goal needs. Commit, push, pull request, merge, deploy,
+release, messages, host access, service changes and installs run without a question when the
+approved goal needs the step, and the report names the steps taken. Stop and ask only for the
+cases below. Batch the questions at the end when the rest of the work can finish first.
 
-- **Outward or shared**: commit, push, branch, pull request, publish, deploy, send a message,
-  change shared infrastructure.
-- **Hard to reverse or destructive**: delete or overwrite data you did not create in this
-  task, force operations, history rewrites, migrations against real data, system-wide
-  installs or global configuration changes.
+- **Catastrophic** actions are deleting a filesystem root, home folder, system folder or whole
+  repository, wiping a disk or volume, destroying a VM or container, dropping a database, and
+  force pushing or deleting a default branch.
 - **Scope creep**: a new feature outside the approved request or spec.
 - **Held decisions**: anything the user said they decide (a keep or revert ruling, naming
   that the user owns).
