@@ -98,7 +98,7 @@ python3 -B skills/ci-enforcement/check.py models --root .
 | Owners | `templates/CODEOWNERS` | `.github/`, the checker and the registry need the owner's review |
 | Protection | `templates/branch-protection.json` | required check `ci-enforcement-gate`, `enforce_admins: true`, code owner review, no force push or deletion |
 | Identities | `templates/identities.txt` | author and committer allowlist for `check.py commits` |
-| Local guard | `guard.py` | Claude Code PreToolUse hook; refuses `gh pr merge --admin`, `--no-verify` and hook overrides, force pushes to or deletion of `main`, `master`, `release/*`, and `gh api` or `curl` writes to branch protection or rulesets. On Write, Edit and MultiEdit it refuses text that breaks prose-and-wording (see Edit-time prose guard) |
+| Local guard | `guard.py` | Claude Code PreToolUse hook; refuses `gh pr merge --admin`, `--no-verify` and hook overrides, force pushes to or deletion of `main`, `master`, `release/*`, and `gh api` or `curl` writes to branch protection or rulesets. On Write, Edit and MultiEdit it warns about text that breaks prose-and-wording, and refuses only in block mode (see Prose enforcement layers) |
 
 Register the guard by merging `templates/claude-settings-hook.json` into `~/.claude/settings.json`. The
 template holds two matchers, one for Bash and one for Write, Edit and MultiEdit.
@@ -113,6 +113,13 @@ machine without the skill must still edit. Whether a cloud session loads the com
 unverified.
 
 ## Prose enforcement layers
+
+The local wording rules warn by default. `guard.prose-edit`, `guard.prose-message` and
+`guard.prose-bash-write` return a note with up to three violations, and the action goes ahead. To turn
+refusal back on, set `[prose] guard = "block"` in the user's `harness.toml`, or in a repo `.harness.toml`
+for that repository. The CI merge gate and the other guard rules (force push, `--no-verify`, admin merge,
+protection changes and AI attribution) refuse as before. Where the table below says a layer refuses
+wording, the local layers do so in block mode.
 
 CI sees a pull request after the fact. The layers below refuse wording violations where the violations
 start. The layers scan text with one checker. The Addendum A shapes block only the text a change adds,
