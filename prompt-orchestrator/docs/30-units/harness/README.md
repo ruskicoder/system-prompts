@@ -89,10 +89,10 @@ The gate approves these calls without a permission prompt, and the user's permis
 
 The start tool is called with `user_asked`. The desktop app refuses that value on a turn that a message
 or an automated event started, so the gate also accepts `own_initiative` and `offer`, which show a card.
-The session is retired when a successor claims the lineage, or at once for `user_asked`. A pending card
-retires nothing, and the block stays on until the user clicks or relaxes rotation.
+The session is retired when a successor claims the lineage, or at once for `user_asked`. Pending cards
+retire nothing, and the block stays on until the user clicks or relaxes rotation.
 
-A lineage made by `rotate snapshot` alone carries no role, so the contract and drift checks do not apply
+Lineages made by `rotate snapshot` alone carry no role, so the contract and drift checks do not apply
 to the session or to the successors of the session.
 
 ## Focus keeper
