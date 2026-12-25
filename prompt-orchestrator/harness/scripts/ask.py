@@ -86,16 +86,20 @@ def turn(path) -> tuple[list[str], list[tuple[str, dict]], str]:
             row = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(row, dict) or row.get("isSidechain") or row.get("isMeta"):
+        if not isinstance(row, dict) or row.get("isSidechain"):
             continue
         content = (row.get("message") or {}).get("content")
         blocks = content if isinstance(content, list) else []
-        if row.get("type") == "user":
+        if row.get("type") == "system" and row.get("subtype") == "stop_hook_summary":
+            texts, calls = [], []  # an earlier stop: its questions were already handled
+        elif row.get("type") == "user":
+            # Turns that events or other sessions start arrive as meta rows, and they end the turn too.
             if isinstance(content, str) or (blocks and not any(
                     isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks)):
                 texts, calls = [], []
-                message = content if isinstance(content, str) else " ".join(
-                    str(b.get("text", "")) for b in blocks if isinstance(b, dict))
+                if not row.get("isMeta"):
+                    message = content if isinstance(content, str) else " ".join(
+                        str(b.get("text", "")) for b in blocks if isinstance(b, dict))
         elif row.get("type") == "assistant":
             for block in blocks:
                 if isinstance(block, dict) and block.get("type") == "text":

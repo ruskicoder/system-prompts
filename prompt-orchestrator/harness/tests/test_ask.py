@@ -80,6 +80,14 @@ class AskDialog(Gov):
         answer = {"type": "user", "message": {"content": "the small one"}}
         self.assertFalse(self.asks(earlier, answer, said("Starting it.")))
 
+    def test_an_old_question_is_not_raised_again_after_a_stop_or_an_event(self):
+        old = called("mcp__ccd_turn__wrap_up", {"ask": "May I move the old images?"})
+        ended = {"type": "system", "subtype": "stop_hook_summary"}
+        event = {"type": "user", "isMeta": True, "message": {"content": "<task-notification>done</task-notification>"}}
+        for boundary in (ended, event):
+            with self.subTest(boundary=boundary["type"]):
+                self.assertEqual({}, self.stop(old, RESULT, boundary, said("The build is done."), reply="Done."))
+
     def test_it_asks_once(self):
         self.assertFalse(self.asks(said(TABLE), active=True))
 

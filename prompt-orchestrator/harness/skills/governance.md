@@ -37,8 +37,8 @@ the user's own words confirms a contract, and after a rejection or a wide scope 
 ## Questions
 
 Do not ask for leave to continue. The request covers the next step, so do the step, and stop only when
-the user says stop. The hooks refuse such questions. A step outside the request goes in the report as a
-follow-up line.
+the user says stop. The hooks refuse such questions. Steps outside the request go in the report as
+follow-up lines.
 
 Put a choice to the user with `AskUserQuestion`, with the recommendation as the first option. Tables
 in chat and lines in the next-step box are easy to miss. The Stop hook asks for the dialog when a turn
