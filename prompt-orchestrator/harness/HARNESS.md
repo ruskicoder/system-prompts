@@ -139,8 +139,8 @@ harness. Prefer the named agents above when one fits.
   fewer than 2 of 3 runs, or a wrong trigger result; a single-run slip is reported as run noise, and
   runs are not repeated until one comes out clean.
 - Use `claim-verifier` after any delegated fix whose success you cannot see in tool output.
-- `refactor` work lands only after `reviewer` and `claim-verifier` pass; merging is a hard stop
-  that needs the user's approval.
+- `refactor` work lands only after `reviewer` and `claim-verifier` pass, and then the merge runs
+  without a question.
 
 ## 6. Workflows
 
