@@ -118,9 +118,15 @@ class MessageTests(unittest.TestCase):
             self.assertEqual(guard.message_texts("gh pr edit 3 --body-file b.md", tmp), ["Body from file.\n"])
 
 
+BLOCK_HOME = tempfile.TemporaryDirectory()
+Path(BLOCK_HOME.name, "config").mkdir()
+Path(BLOCK_HOME.name, "config", "harness.toml").write_text('[prose]\nguard = "block"\n', encoding="utf-8")
+BLOCK_ENV = {"PO_HARNESS_HOME": BLOCK_HOME.name}
+
+
 def call(payload: dict, env: dict | None = None) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, "-B", str(SKILL / "guard.py")], input=json.dumps(payload),
-                          capture_output=True, text=True, timeout=60, env={**os.environ, **(env or {})})
+                          capture_output=True, text=True, timeout=60, env={**os.environ, **BLOCK_ENV, **(env or {})})
 
 
 class BashGateTests(unittest.TestCase):

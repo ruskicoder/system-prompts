@@ -258,6 +258,44 @@ def proposed_texts(payload: dict) -> tuple[str, str, str] | None:
     return path, before, after
 
 
+# ---------------------------------------------------------------- warn or refuse
+
+def user_config() -> Path:
+    root = os.environ.get("PO_HARNESS_HOME")
+    if root:
+        return Path(root) / "config" / "harness.toml"
+    base = os.environ.get("APPDATA") if os.name == "nt" else os.environ.get("XDG_CONFIG_HOME")
+    return Path(base or Path.home() / ".config") / "prompt-orchestrator" / "harness.toml"
+
+
+def refuses(spot: str | None) -> bool:
+    """Whether a wording finding refuses the action. The default warns. `[prose] guard = "block"` in the
+    user's harness.toml turns refusal on, and a repo `.harness.toml` may turn refusal on for that repo."""
+    try:
+        import tomllib
+    except ImportError:  # Python below 3.11 has no TOML reader, so the guard warns
+        return False
+    here = Path(spot or ".").resolve()
+    repo = next((folder / ".harness.toml" for folder in (here, *here.parents) if (folder / ".harness.toml").is_file()), None)
+    for path in (user_config(), repo):
+        try:
+            data = tomllib.loads(path.read_text(encoding="utf-8")) if path else {}
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            continue
+        section = data.get("prose")
+        if isinstance(section, dict) and section.get("guard") == "block":
+            return True
+    return False
+
+
+def warn(event: str, label: str, details: list[str]) -> int:
+    """A note for the agent. The action goes ahead."""
+    shown = "; ".join(details[:3]) + (f"; and {len(details) - 3} more" if len(details) > 3 else "")
+    text = f"{label} (warning): {len(details)} wording violation(s), not refused. {shown}."
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}))
+    return 0
+
+
 def block_message(label: str, findings, path: str = "") -> str:
     shown = [f"  line {f.line} [{f.checker}] {f.message}" for f in findings[:MAX_SHOWN]]
     more = f"\n  ... and {len(findings) - MAX_SHOWN} more" if len(findings) > MAX_SHOWN else ""
@@ -284,6 +322,8 @@ def guard_edit(payload: dict) -> int:
         return 1
     if not added:
         return 0
+    if not refuses(os.path.dirname(path)):
+        return warn("PreToolUse", "guard.prose-edit", [f"line {f.line} [{f.checker}] in {path}" for f in added])
     print(block_message("guard.prose-edit", added, path) + " Rewrite the added text, then repeat the edit.",
           file=sys.stderr)
     return 2
@@ -390,6 +430,8 @@ def guard_message(command: str, cwd: str | None) -> int:
         return 1
     if not found:
         return 0
+    if not refuses(cwd):
+        return warn("PreToolUse", "guard.prose-message", [f"line {f.line} [{f.checker}]" for f in found])
     print(block_message("guard.prose-message", found) + " Rewrite the commit, tag or PR text, then repeat the command.",
           file=sys.stderr)
     return 2
@@ -495,6 +537,8 @@ def guard_bash_after(payload: dict) -> int:
         return 1
     if not added:
         return 0
+    if not refuses(payload.get("cwd")):
+        return warn("PostToolUse", "guard.prose-bash-write", [f"{name}:{f.line} [{f.checker}]" for name, f in added])
     lines = [f"  {name}:{f.line} [{f.checker}] {f.message}" for name, f in added[:MAX_SHOWN]]
     print("guard.prose-bash-write: this command left wording violations in files:\n" + "\n".join(lines)
           + "\nRewrite the added text with the Edit tool to follow prose-and-wording (hard rules and Addendum A).",

@@ -5,6 +5,7 @@ Run: python3 -B -m unittest discover -s skills/ci-enforcement/tests -v
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -75,10 +76,17 @@ class DetectorTests(unittest.TestCase):
         self.assertEqual(addendum_a.scan(masked, raw), [])
 
 
-def call(tool: str, **tool_input) -> subprocess.CompletedProcess:
+BLOCK_HOME = tempfile.TemporaryDirectory()
+Path(BLOCK_HOME.name, "config").mkdir()
+Path(BLOCK_HOME.name, "config", "harness.toml").write_text('[prose]\nguard = "block"\n', encoding="utf-8")
+BLOCK_ENV = {"PO_HARNESS_HOME": BLOCK_HOME.name}
+
+
+def call(tool: str, env: dict | None = None, **tool_input) -> subprocess.CompletedProcess:
     payload = {"tool_name": tool, "tool_input": tool_input, "cwd": "/tmp"}
     return subprocess.run([sys.executable, "-B", str(SKILL / "guard.py")], input=json.dumps(payload),
-                          capture_output=True, text=True, timeout=60)
+                          capture_output=True, text=True, timeout=60,
+                          env={**os.environ, **(BLOCK_ENV if env is None else env)})
 
 
 class EditGuardTests(unittest.TestCase):
@@ -169,6 +177,40 @@ class EditGuardTests(unittest.TestCase):
     def test_bash_calls_still_reach_the_command_guard(self):
         self.assertEqual(call("Bash", command="gh pr merge 3 --admin").returncode, 2)
         self.assertEqual(call("Bash", command="ls").returncode, 0)
+
+
+class WarnModeTests(unittest.TestCase):
+    """The default on this machine: a note with the violations, and the action goes ahead."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.env = {"PO_HARNESS_HOME": str(self.dir / "home")}
+        self.text = f"The rule is loaded {EM} verify it.\n" * 5
+
+    def context(self, out):
+        self.assertEqual(0, out.returncode, out.stderr)
+        return json.loads(out.stdout)["hookSpecificOutput"]["additionalContext"]
+
+    def test_an_edit_is_warned_with_three_findings_at_most(self):
+        note = self.context(call("Write", self.env, file_path=str(self.dir / "a.md"), content=self.text))
+        self.assertIn("guard.prose-edit (warning)", note)
+        self.assertEqual(3, note.count("line "))
+        self.assertIn("more", note)
+
+    def test_a_commit_message_is_warned(self):
+        note = self.context(call("Bash", self.env, command=f'git commit -m "Fixed {EM} done"'))
+        self.assertIn("guard.prose-message (warning)", note)
+
+    def test_a_repo_file_turns_refusal_on_for_that_repo(self):
+        (self.dir / ".harness.toml").write_text('[prose]\nguard = "block"\n', encoding="utf-8")
+        out = call("Write", self.env, file_path=str(self.dir / "a.md"), content=self.text)
+        self.assertEqual(2, out.returncode, out.stderr)
+
+    def test_the_other_guards_still_refuse(self):
+        out = call("Bash", self.env, command="git push --force origin main")
+        self.assertEqual(2, out.returncode, out.stderr)
 
 
 if __name__ == "__main__":
