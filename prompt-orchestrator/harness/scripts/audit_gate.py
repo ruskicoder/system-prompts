@@ -7,9 +7,11 @@ verdict and nothing else.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 
+import focus
 import harness_lib as h
 import intent
 import ledger
@@ -116,9 +118,13 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict:
     if h.table("risk", cwd)["mode"] != "off" or h.table("intent", cwd)["mode"] != "off":
         note_assumption(ctx, str(data.get("last_assistant_message") or ""))
         reason, message = audit(ctx, data)
+    nudge = ""
+    with contextlib.suppress(Exception):  # the focus push never costs the other reasons
+        if h.table("focus", cwd)["enabled"] and not push and not rotation.handed_over(ctx):
+            nudge = focus.stop_reason(ctx.scope, ctx.session.get("focus_turn", {}), data)
     out = {}
-    if push or reason:
-        out = {"decision": "block", "reason": "\n\n".join(part for part in (push, reason) if part)}
+    if push or reason or nudge:
+        out = {"decision": "block", "reason": "\n\n".join(part for part in (push, reason, nudge) if part)}
     if message:
         out["systemMessage"] = message
     return out

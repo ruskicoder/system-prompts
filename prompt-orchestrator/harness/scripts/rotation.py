@@ -16,6 +16,7 @@ import sys
 import time
 from pathlib import Path
 
+import focus
 import harness_lib as h
 import ledger
 import risk
@@ -432,7 +433,8 @@ def mechanical(ctx: ledger.Ctx, repo: dict, scan: dict, tokens, window, charter_
     background = [str(t)[:120] for t in ctx.session.get("background", [])]
     contract = scope.get("contract") or {}
     lines = [
-        f"- session: {ctx.sid}", f"- sequence: {ctx.lineage['seq']}", f"- context tokens: {used}",
+        f"- session: {ctx.sid}", f"- sequence: {ctx.lineage['seq']}", *focus.snapshot_lines(scope),
+        f"- context tokens: {used}",
         f"- compactions: {scan['compactions']}", f"- charter sha256: {charter_sha}",
         f"- branch: {repo['branch']}", f"- HEAD: {repo['head']}", "- dirty files:", bullet(repo["dirty"]),
         "- worktrees:", bullet(repo["worktrees"], 20), "- outstanding spawns and timers:",

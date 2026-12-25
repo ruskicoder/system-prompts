@@ -59,6 +59,7 @@ open and stay silent when nothing applies.
 | Rotation | warn at 55 and 60 percent, block and drive the handover at 65; upper mode 65, 70, 75; ceiling 75 in code | `[rotation]` with `warn_pcts`, `block_pct`, `upper_warn_pcts`, `upper_block_pct`, `block_sessions`, `budget_tokens` |
 | Intent | in role sessions, require a recorded contract, confirmed by the user's reply when the scope is empty, wide, widened or rejected | `[intent]` with `mode`, `max_scope_entries`, `affirmatives` |
 | Decisions | push the unreported rows into the chat at Stop | none |
+| Focus | remind the model of the open work when a prompt arrives; push once at Stop after a status answer | `[focus]` with `enabled`, user config only |
 | AFK | park T3, drift and unconfirmed intent; replay when AFK ends | `[afk]` with `max_hours`, `clarify_tier`, `clarify_frontier`, `clarify_max_runs` |
 
 Repo config may only tighten a gate. `enabled`, `budget_tokens`, the handover tool lists and the
@@ -83,6 +84,17 @@ The gate approves these calls without a permission prompt, and the user's permis
 - Read of the handover's `Read first` files during verify, except private files (credentials, key files and hidden folders under the home folder).
 - One plain `harnessctl.py rotate`, `intent`, `decide`, `park` or `parked` command for the session, with no chaining, redirect or expansion.
 - The successor start of a due rotation, in the printed form.
+
+## Focus keeper
+
+The gate records the latest plan or task list (`TodoWrite`, `TaskCreate`, `TaskUpdate`, the desktop
+`update_plan`) and started sessions, beside the confirmed contract. With open work, a prompt gets a
+block under 600 characters naming the task, the step in progress, the remaining steps and what is
+outstanding. After a status question, with a step in progress, nothing in the background and no
+question in the reply, Stop blocks once and names the step.
+
+The record ends on "stop", "cancel" or an explicit switch such as "new task" in the user's words, and
+on a `new_task` plan scope. Other new requests replace the record when the model updates the plan.
 
 ## Per-tool support
 

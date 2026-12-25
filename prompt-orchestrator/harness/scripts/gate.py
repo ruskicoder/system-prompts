@@ -7,6 +7,7 @@ Silent when nothing applies.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import shutil
 import time
 from pathlib import Path
 
+import focus
 import harness_lib as h
 import housekeeping
 import intent
@@ -267,6 +269,10 @@ def main() -> int:
         if (governed and not data.get("agent_id") and not (found or {}).get("permissionDecision")
                 and housekeeping.approves(ctx, data["tool_name"], data.get("tool_input") or {})):
             found = {**(found or {}), **answer("allow", "harness housekeeping")}
+        if governed and not data.get("agent_id") and (found or {}).get("permissionDecision") != "deny":
+            with contextlib.suppress(Exception):  # the focus record never costs the gate its answer
+                if h.table("focus", data.get("cwd"))["enabled"]:
+                    focus.record(ctx.scope, ctx.sid, data["tool_name"], data.get("tool_input") or {})
         ctx.save()
     if found:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **found}}))

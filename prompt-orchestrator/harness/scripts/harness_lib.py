@@ -41,6 +41,7 @@ GOVERNANCE = {
     "risk": {"mode": "enforce", "unknown_bash_tier": 2, "rules": []},
     "intent": {"mode": "enforce", "max_scope_entries": 8, "affirmatives": []},
     "afk": {"max_hours": 12, "clarify_tier": "lead", "clarify_frontier": False, "clarify_max_runs": 3},
+    "focus": {"enabled": True},
 }
 
 def _lower(value, base):
@@ -70,6 +71,7 @@ TIGHTEN = {
     "risk": {"mode": _only("enforce"), "unknown_bash_tier": max, "rules": _raise_only_rules},
     "intent": {"mode": _only("enforce"), "max_scope_entries": _lower},
     "afk": {"max_hours": _lower, "clarify_max_runs": lambda v, b: max(0, min(v, b))},
+    "focus": {},
 }
 KILL_SWITCH = "PO_HARNESS_GATES"
 

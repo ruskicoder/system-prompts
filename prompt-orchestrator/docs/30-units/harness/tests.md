@@ -16,7 +16,7 @@ credits), the verify gate (block, 3-block cap, pass, unchanged tree), rendering 
 profile, Codex effort clamping, Claude install and uninstall round trip on a temporary HOME, Codex
 install and uninstall, usage-tool parsing, and installer flags.
 
-The governance tests live in `test_rotation.py`, `test_risk.py`, `test_intent.py` and `test_review.py`, with the shared
+The governance tests live in `test_rotation.py`, `test_risk.py`, `test_intent.py`, `test_review.py`, `test_housekeeping.py` and `test_focus.py`, with the shared
 fixture in `gov.py`. The tests cover the sensor and thresholds, the 75 percent clamp, the rotation path at
 the block, handover rejection, takeover and verify, the blast radius table, grants, the decision table,
 the intent contract, AFK and replay, the clarifier limits, fail-open cases, grace, kill switches, the

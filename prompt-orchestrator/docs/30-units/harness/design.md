@@ -21,7 +21,7 @@ summary: "Install layout, runtime state, hook contracts and session flow."
 5. Stop and SubagentStop: `verify_gate.py` fingerprints the git tree and runs `verify` when it changed since the last pass.
 6. On PreToolUse, `gate.py` checks rotation, the verify stage of a successor, intent and blast radius, in that order. The hook answers `deny`, `ask` or added context, and answers `allow` for harness housekeeping alone (`housekeeping.py`).
 7. On Stop and SubagentStop, `audit_gate.py` pushes an unfinished rotation (at most 2 continuations per turn), blocks once for unreported decisions and records the intent-clarifier verdict.
-8. On UserPromptSubmit and SessionStart, `mode_hook.py` reads the `harness` phrases, confirms the contract, replays parked items, injects the takeover and re-injects the charter after a compaction.
+8. On UserPromptSubmit and SessionStart, `mode_hook.py` reads the `harness` phrases, confirms the contract, replays parked items, injects the takeover, re-injects the charter after a compaction and adds the focus reminder.
 
 ## States
 Mode is computed per call from the cache; nothing persists except `last_mode` per session, so a

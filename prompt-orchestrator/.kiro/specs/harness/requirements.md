@@ -201,6 +201,7 @@ The harness saves tokens moderately without starving work: it spends unused quot
 8. THE hooks SHALL NOT deny or prompt a session that started before the install, unless the user opts in with a role or a takeover. <!-- prose-allow -->
 9. THE hooks SHALL exit 0 on internal errors.
 10. THE repo config SHALL NOT loosen a gate. <!-- prose-allow -->
+11. WHEN a prompt arrives with open work THE hooks SHALL add a reminder under 600 characters, and WHEN a status answer ends the turn with a step in progress THE Stop hook SHALL push once.
 
 ### Requirement 12: Validation, tests and documentation
 

@@ -757,6 +757,8 @@ def mcp_verdict(tool: str, tool_input: dict, env: Env) -> Verdict:
         return command_verdict("remote", {"spend", "remote-exec"}, target=target)
     if not parts or parts[0] in READ_WORDS:
         return read_only(target)
+    if server == "ccd_turn":
+        return make(target=target)  # the session's own plan
     if server == "ccd_session_mgmt" and name == "send_message":
         return make(rev=1, reach=1, target=target, classes={"message"}, undo="send a correction")
     if server in BROWSER_SERVERS:

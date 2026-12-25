@@ -51,6 +51,12 @@ Read the handover and the Read first paths, run the Verify first steps, write th
 While `harness afk:` is on, keep working and park questions with `harnessctl.py park`. After AFK ends,
 show the table, then the parked items one at a time.
 
+## Focus
+
+The `[harness focus: ...]` block names the open work. Answer the message first, then continue the work,
+unless the user changes or stops the work. Keep the plan or task list current, because the block and
+the handover are built from the list.
+
 ## Phrases
 
 The user types these phrases. Do not type a phrase on the user's behalf. The gate refuses a grant, AFK,

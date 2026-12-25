@@ -10,11 +10,13 @@ re-injects the charter after a compaction. Plain stdout from these hooks reaches
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import re
 import sys
 import time
 
+import focus
 import harness_lib as h
 import intent
 import ledger
@@ -209,6 +211,17 @@ def user_reply(ctx: ledger.Ctx, words: str, cwd) -> list[str]:
     return [line] if line else []
 
 
+def focus_reminder(ctx: ledger.Ctx, words: str, cwd) -> str:
+    """The open work, added to the user's message. A wrapper or a bare phrase leaves the record alone."""
+    with contextlib.suppress(Exception):  # the reminder never costs the other lines
+        if h.table("focus", cwd)["enabled"]:
+            reply = PHRASE_RE.sub(" ", words).strip()
+            return focus.on_prompt(ctx.scope, ctx.session.setdefault("focus_turn", {}), reply,
+                                   ctx.session.get("background", []),
+                                   intent.is_affirmative(reply, h.table("intent", cwd)["affirmatives"]))
+    return ""
+
+
 def governance_prompt(ctx: ledger.Ctx, data: dict, prompt: str) -> list[str]:
     cwd, transcript = data.get("cwd"), data.get("transcript_path")
     cfg = h.table("rotation", cwd)
@@ -241,6 +254,7 @@ def governance_prompt(ctx: ledger.Ctx, data: dict, prompt: str) -> list[str]:
         ctx.scope["intent_off"] = True
         out.append("[harness intent: off for this work.]")
     out += user_reply(ctx, words, cwd)
+    out.append(focus_reminder(ctx, words, cwd))
     out.append(replay(ctx))
     if cfg["enabled"]:
         st = rotation.state(ctx, data, cfg)
