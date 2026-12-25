@@ -52,19 +52,16 @@ class SensorTests(Gov):
             out.write("\n" + json.dumps({"type": "system", "subtype": "compact_boundary"}) + "\n")
         self.assertIsNone(rotation.context_tokens(self.transcript))
 
-    def test_02_budget_order_and_unknown_budget_never_denies(self):
+    def test_02_budget_order(self):
         cfg = {**h.GOVERNANCE["rotation"], "budget_tokens": 500}
         ctx = ledger.Ctx("x")
-        self.assertEqual(500, rotation.window_size(ctx, {}, cfg))
+        self.assertEqual(rotation.HAIKU_WINDOW, rotation.window_size(ctx, {}, {**cfg, "budget_tokens": 0}, "claude-haiku"))
+        self.assertEqual(rotation.DEFAULT_WINDOW, rotation.window_size(ctx, {}, {**cfg, "budget_tokens": 0}))
+        self.assertEqual(500, rotation.window_size(ctx, {}, cfg, "claude-haiku"))
         ctx.session["window"] = 900
         self.assertEqual(900, rotation.window_size(ctx, {}, cfg))
         self.assertEqual(1000, rotation.window_size(ctx, {"context_window": {"context_window_size": 1000}}, cfg))
         self.assertEqual(1000, rotation.window_size(ctx, {}, cfg))
-        self.write_transcript(190_000)
-        found = self.bash("ls", window=None)
-        self.assertIsNone(self.decision(found))
-        self.assertIn("window size is unknown", found["additionalContext"])
-        self.assertIsNone(self.bash("ls", window=None))
 
     def test_statusline_caches_the_window(self):
         self.hook("statusline.py", {"session_id": "s1", "context_window": {"context_window_size": WINDOW,
@@ -297,6 +294,7 @@ class HandoverTests(Gov):
         self.assertEqual("deny", call("CronCreate", {}))
         self.assertEqual("deny", call(START_TOOL, {"prompt": "other work"}))
         self.assertEqual("deny", call("Bash", {"command": "git commit -am x"}))
+        self.assertEqual("deny", call("Bash", {"command": "git stash"}))
         self.assertIsNone(call("Bash", {"command": "git status && python3 -m unittest"}))
         first = self.ctl("rotate", "verify", sid="s2")
         self.assertEqual(1, first.returncode)

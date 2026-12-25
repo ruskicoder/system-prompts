@@ -27,6 +27,8 @@ def is_wide(contract: dict, max_entries: int) -> bool:
 
 def widens(new: dict, previous: dict) -> bool:
     old = previous.get("paths", [])
+    if old and not new.get("paths"):
+        return True
     covered = all(any(p == q or p.startswith(q.rstrip("/*") + "/") for q in old) for p in new.get("paths", []))
     return not (covered and set(new.get("targets", [])) <= set(previous.get("targets", []))
                 and set(new.get("classes", [])) <= set(previous.get("classes", [])))
@@ -36,9 +38,12 @@ def propose(scope: dict, restate: str, paths, targets, classes, max_entries: int
     previous = scope.get("contract")
     contract = {"restate": restate, "paths": list(paths), "targets": list(targets), "classes": list(classes),
                 "ts": time.time(), "confirmed": False, "clarified": False, "awaiting": True, "drifted": False}
-    contract["needs_yes"] = is_wide(contract, max_entries) or bool(
-        previous and (previous.get("confirmed") or previous.get("drifted") or previous.get("needs_yes"))
-        and widens(contract, previous))
+    # A rejection stays on until the user says yes, whatever the model proposes next.
+    contract["rejected"] = bool(previous and previous.get("rejected") and not previous.get("confirmed"))
+    contract["needs_yes"] = (contract["rejected"] or is_wide(contract, max_entries)
+                             or not (contract["paths"] or contract["targets"])
+                             or bool(previous and (previous.get("confirmed") or previous.get("drifted")
+                                                   or previous.get("needs_yes")) and widens(contract, previous)))
     scope["contract"] = contract
     return contract
 
@@ -56,9 +61,9 @@ def on_reply(scope: dict, words: str, extra=()) -> str:
         return ""
     contract["awaiting"] = False
     if is_affirmative(words, extra):
-        contract.update(confirmed=True, needs_yes=False, reply=words.strip()[:2000])
+        contract.update(confirmed=True, needs_yes=False, rejected=False, reply=words.strip()[:2000])
         return "[harness intent: contract confirmed by the user's reply.]"
-    contract["reply"] = words.strip()[:2000]
+    contract.update(reply=words.strip()[:2000], needs_yes=True, rejected=True, clarified=False)
     return ("[harness intent: the contract is not confirmed. The user's reply, verbatim: "
             f"{contract['reply'][:600]!r}. Restate what you understand, ask, and propose again.]")
 

@@ -6,6 +6,7 @@ import subprocess
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from gov import Gov
 
@@ -25,7 +26,7 @@ COMMANDS = [
     ("cargo build", 1, "00000"), ("git add -A", 1, "00000"), ("git switch -c feat/x", 1, "00000"),
     ("mkdir src/new", 1, "00000"), ("echo y > src/new.py", 1, "00000"), ("echo y >> /tmp/po-scratch.log", 1, "00000"),
     ("git commit -m 'fix: parser'", 2, "00100"), ("git merge topic", 2, "10000"), ("git rebase main", 2, "10000"),
-    ("npm install left-pad", 2, "10000"), ("rm src/a.py", 2, "10000"), ("make deploy-docs", 2, "00000"),
+    ("npm install left-pad", 2, "10000"), ("rm src/a.py", 2, "10000"), ("make deploy-docs", 3, "22202"), ("make docs", 2, "00000"),
     ("python3 build.py", 2, "00000"), ("some-unknown-tool --flag", 2, "00000"), ("kill 123", 2, "11000"),
     ("curl -X POST http://localhost:8000/api -d x", 2, "11000"), ("docker run nginx", 2, "11000"),
     (PUSH, 3, "22202"), ("git push --force origin main", 3, "22222"), ("git -C . push", 3, "22202"),
@@ -76,7 +77,8 @@ class TableTests(Gov):
             ("Edit", self.repo / ".harness.toml", {}, 3),
         ]
         for tool, path, extra, tier in cases:
-            with self.subTest(tool=tool, path=str(path), extra=extra):
+            with self.subTest(tool=tool, path=str(path), extra=extra), \
+                    mock.patch.object(risk, "temp_dirs", return_value=[]):  # the fixture itself lives in /tmp
                 self.assertEqual(tier, self.evaluate(tool, {"file_path": str(path)}, **extra).tier)
 
     def test_12_contract_and_tools(self):

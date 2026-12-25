@@ -166,8 +166,7 @@ class ClarifierTests(Gov):
         self.assertIn("clarify_frontier is off", self.run_fable_gate())
 
     def test_a_clear_verdict_needs_the_users_own_words(self):
-        self.contract("src", confirm=False)
-        self.prompt("fix the parser and the lexer too")
+        self.prompt("fix the parser and the lexer in src")
         self.contract("src", confirm=False)
         self.prompt("harness afk: 1h")
         src = self.repo / "src" / "a.py"
@@ -179,7 +178,7 @@ class ClarifierTests(Gov):
 
         verdict('VERDICT: clear\n"delete the whole repository"')
         self.assertEqual("deny", self.decision(self.write(src)))
-        verdict('**Result**\nVERDICT: clear\nThe user typed "fix the parser and the lexer".')
+        verdict('**Result**\nVERDICT: clear\nThe user typed "fix the parser and the lexer in src".')
         self.assertIsNone(self.write(src))
         self.assertIn("clarifier", [r["source"] for r in ledger.decisions(self.ctx())])
         self.assertEqual("deny", self.decision(self.bash("git push")))

@@ -172,6 +172,15 @@ def swap_staged(staging: Path, home: Path, files: list[Path]) -> None:
     shutil.rmtree(staging, ignore_errors=True)
 
 
+def leave_stubs(home: Path) -> None:
+    """Open sessions keep the hook commands they loaded, and Python exits 2 on a missing script, which
+    blocks tools. A stub at each hook path exits 0 instead."""
+    for name in ENTRY_POINTS:
+        path = home / "scripts" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"# {h.MARKER}: stub left by uninstall for sessions that still call it.\n", encoding="utf-8")
+
+
 def install_home(rec: Recorder) -> None:
     """Copy scripts, profiles, agents and skills to the harness home the hooks run from."""
     home = data_home()
@@ -440,7 +449,8 @@ def uninstall_tool(tool: str) -> list[str]:
         home = Path(manifest.get("harness_home") or data_home())
         if home.is_dir() and (home / "scripts" / "harness_lib.py").exists() and home.resolve() != SRC.resolve():
             shutil.rmtree(home)
-            notes.append(f"removed harness home {home}")
+            leave_stubs(home)
+            notes.append(f"removed harness home {home}; no-op hook stubs stay for sessions still open")
     save_manifest(manifest)
     return notes
 

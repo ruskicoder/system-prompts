@@ -109,6 +109,9 @@ def rotation_phrases(ctx: ledger.Ctx, words: str, cfg: dict) -> list[str]:
             ctx.rot.pop("yielded", None)
         elif command == "off":
             ctx.rot.update(off=True, now=False)
+            if ctx.ldir and ctx.lineage.get("holder") == ctx.sid:  # no successor claimed: take the work back
+                for key in ("handed_over", "start_id", "yielded"):
+                    ctx.rot.pop(key, None)
             out.append(f"[harness rotation: off for this session. The {rotation.CEILING_PCT} percent limit stays.]")
         else:
             used = ctx.rot.get("defers", 0)

@@ -2,7 +2,7 @@
 
 Warnings print once at `warn_pcts`. At `block_pct` the gate denies tools other than the ones that
 write the handover and start the successor. The user's upper mode raises both. No setting, defer
-or mode moves a block above CEILING_PCT. An unknown window size means advice only.
+or mode moves a block above CEILING_PCT. A window size no hook reported is assumed from the model.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ import ledger
 import risk
 
 CEILING_PCT = 75
-UNKNOWN_BUDGET_ADVICE = 110_000  # 55% of the smallest window, 200k
+HAIKU_WINDOW, DEFAULT_WINDOW = 200_000, 1_000_000  # assumed when no hook, cache or budget names one
 CHARTER_MAX = 6000
 SNAPSHOT_MAX_AGE = 30 * 60
 PROMPT_MAX = 600
@@ -96,26 +96,31 @@ def entries(lines):
             yield entry
 
 
-def context_tokens(transcript) -> int | None:
-    """Input plus cache tokens of the last main-chain reply since the last compaction."""
+def context_usage(transcript) -> tuple[int | None, str]:
+    """Input plus cache tokens of the last main-chain reply since the last compaction, and its model."""
     for size in TAIL_SIZES:
         try:
             lines, whole = tail_lines(transcript, size)
         except (OSError, TypeError):
-            return None
+            break
         for entry in entries(lines):
             if entry.get("type") == "system" and entry.get("subtype") == "compact_boundary":
-                return None
+                return None, ""
             if entry.get("isSidechain") or entry.get("type") != "assistant":
                 continue
-            usage = (entry.get("message") or {}).get("usage") or {}
+            message = entry.get("message") or {}
+            usage = message.get("usage") or {}
             total = sum(int(usage.get(k) or 0) for k in
                         ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
             if total > 0:
-                return total
+                return total, str(message.get("model") or "")
         if whole:
             break
-    return None
+    return None, ""
+
+
+def context_tokens(transcript) -> int | None:
+    return context_usage(transcript)[0]
 
 
 def tool_failed(transcript, tool_use_id: str) -> bool:
@@ -131,15 +136,18 @@ def tool_failed(transcript, tool_use_id: str) -> bool:
     return False
 
 
-def window_size(ctx: ledger.Ctx, data: dict, cfg: dict) -> int:
-    """Hook input first, then the size cached from an earlier event, then the configured budget."""
+def window_size(ctx: ledger.Ctx, data: dict, cfg: dict, model: str = "") -> int:
+    """Hook input, else the size cached from a hook or the status line, else the user's budget, else
+    the smallest window the model is sold with."""
     size = (data.get("context_window") or {}).get("context_window_size")
     if isinstance(size, int) and size > 0:
         ctx.session["window"] = size
         if ctx.ldir:
             ctx.lineage["window"] = size
         return size
-    return int(ctx.session.get("window") or cfg["budget_tokens"] or 0)
+    named = f"{model} {data.get('model') or ''}".lower()
+    return int(ctx.session.get("window") or cfg["budget_tokens"]
+               or (HAIKU_WINDOW if "haiku" in named else DEFAULT_WINDOW))
 
 
 # ---------------------------------------------------------------- thresholds
@@ -159,9 +167,9 @@ def levels(cfg: dict, scope: dict, rot: dict, lineage: bool) -> tuple[list, floa
 
 
 def state(ctx: ledger.Ctx, data: dict, cfg: dict) -> dict:
-    window = window_size(ctx, data, cfg)
-    tokens = context_tokens(data.get("transcript_path") or ctx.session.get("transcript"))
-    pct = 100 * tokens / window if tokens and window else None
+    tokens, model = context_usage(data.get("transcript_path") or ctx.session.get("transcript"))
+    window = window_size(ctx, data, cfg, model)
+    pct = 100 * tokens / window if tokens else None
     warns, block = levels(cfg, ctx.scope, ctx.rot, bool(ctx.ldir))
     return {"tokens": tokens, "window": window, "pct": pct, "warns": warns, "block": block,
             "blocked": bool(ctx.rot.get("now")) or (pct is not None and pct >= block)}
@@ -183,10 +191,6 @@ def warn_line(ctx: ledger.Ctx, st: dict) -> str:
     """One line per threshold, once. Silent below the first warning."""
     rot = ctx.rot
     if st["pct"] is None:
-        if not st["window"] and (st["tokens"] or 0) >= UNKNOWN_BUDGET_ADVICE and not rot.get("unknown_advised"):
-            rot["unknown_advised"] = True
-            return (f"[harness rotation: context holds {st['tokens']} tokens and the window size is unknown, "
-                    "so rotation will not block. Plan a handover.]")
         return ""
     if not st["warns"] or st["pct"] < st["warns"][0]:
         rot.pop("warned", None)
@@ -414,7 +418,7 @@ def bullet(items, limit: int = 50) -> str:
 
 def mechanical(ctx: ledger.Ctx, repo: dict, scan: dict, tokens, window, charter_sha: str) -> str:
     scope = ctx.scope
-    used = f"{tokens} of {window or 'an unknown window'}" if tokens else "unknown"
+    used = f"{tokens} of {window}" if tokens else "unknown"
     grants = [f"{', '.join(g['classes'])} until {dt.datetime.fromtimestamp(g['until']):%H:%M}"
               for g in scope.get("grants", []) if g.get("until", 0) > time.time()]
     afk = scope.get("afk")
@@ -453,9 +457,9 @@ def snapshot(ctx: ledger.Ctx) -> Path:
     repo = git_state(cwd, ctx.ldir)
     scan = scan_transcript(ctx.session.get("transcript"))
     sha = digest(read_text(charter))
+    tokens, model = context_usage(ctx.session.get("transcript"))
     block = (f"{MARK_OPEN}\n"
-             + mechanical(ctx, repo, scan, context_tokens(ctx.session.get("transcript")),
-                          window_size(ctx, {}, cfg), sha)
+             + mechanical(ctx, repo, scan, tokens, window_size(ctx, {}, cfg, model), sha)
              + f"\n{MARK_CLOSE}")
     seq = ctx.lineage["seq"]
     path = handover_path(ctx, seq)
@@ -572,11 +576,12 @@ def takeover(ctx: ledger.Ctx, lineage: str, data: dict, cfg: dict) -> str:
         reason = "already claimed by another session." if (folder / f"claim-{seq - 1:03}").exists() \
             else "no handover is waiting."
         return f"{refused} {reason}]"
-    window = window_size(ctx, data, cfg) or int(current.get("window") or 0)
-    tokens = context_tokens(data.get("transcript_path")) or 0
+    tokens, model = context_usage(data.get("transcript_path"))
+    if current.get("window"):
+        ctx.session.setdefault("window", int(current["window"]))
+    tokens = tokens or 0
     first_warn = min(cfg["warn_pcts"] or [CEILING_PCT])
-    limit = window * first_warn / 100 if window else UNKNOWN_BUDGET_ADVICE
-    if tokens >= limit:
+    if tokens >= window_size(ctx, data, cfg, model) * first_warn / 100:
         return f"{refused} this session already holds {tokens} tokens of context, so it is a fork.]"
     try:
         handle = os.open(folder / f"claim-{seq:03}", os.O_CREAT | os.O_EXCL | os.O_WRONLY)

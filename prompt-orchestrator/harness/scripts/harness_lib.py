@@ -32,7 +32,7 @@ PROFILE_OVERRIDE_RE = re.compile(r"harness profile:\s*([a-z0-9][a-z0-9-]*)", re.
 DEFAULT_MODES = {"surplus_pace": -15, "conserve_pace": 10, "conserve_five_hour": 75,
                  "critical": 90, "fable_warn": 80, "stale_minutes": 15}
 DEFAULT_FANOUT = {"surplus": 6, "normal": 4, "conserve": 2, "critical": 0}
-# Governance tables. The user config overrides these defaults and a repo `.harness.toml` overrides both.
+# Governance tables. The user config overrides these defaults. A repo `.harness.toml` may only tighten them.
 GOVERNANCE = {
     "rotation": {"enabled": True, "warn_pcts": [55, 60], "block_pct": 65, "upper_warn_pcts": [65, 70],
                  "upper_block_pct": 75, "budget_tokens": 0, "block_sessions": "all", "defer_pct": 5,
@@ -42,7 +42,35 @@ GOVERNANCE = {
     "intent": {"mode": "enforce", "max_scope_entries": 8, "affirmatives": []},
     "afk": {"max_hours": 12, "clarify_tier": "lead", "clarify_frontier": False, "clarify_max_runs": 3},
 }
-USER_ONLY_KEYS = {"afk": ("clarify_frontier",)}  # a repo must not switch on frontier spend
+
+def _lower(value, base):
+    return value if 0 < value < base else base
+
+
+def _earlier(value, base):
+    """Warning marks: a repo list counts when it warns no later than the user's."""
+    ok = value and base and all(isinstance(v, (int, float)) for v in value) \
+        and max(value) <= max(base) and min(value) <= min(base)
+    return value if ok else base
+
+
+def _only(strict):
+    return lambda value, base: strict if value == strict else base
+
+
+def _raise_only_rules(value, base):
+    return base + [{**rule, "raise_only": True} for rule in value if isinstance(rule, dict)]
+
+
+# The keys a repo may touch, each with the merge that keeps the stricter side. The rest are user-only.
+TIGHTEN = {
+    "rotation": {"warn_pcts": _earlier, "upper_warn_pcts": _earlier, "block_pct": _lower,
+                 "upper_block_pct": _lower, "defer_pct": lambda v, b: max(0, min(v, b)),
+                 "max_defers": lambda v, b: max(0, min(v, b)), "block_sessions": _only("all")},
+    "risk": {"mode": _only("enforce"), "unknown_bash_tier": max, "rules": _raise_only_rules},
+    "intent": {"mode": _only("enforce"), "max_scope_entries": _lower},
+    "afk": {"max_hours": _lower, "clarify_max_runs": lambda v, b: max(0, min(v, b))},
+}
 KILL_SWITCH = "PO_HARNESS_GATES"
 
 
@@ -397,13 +425,14 @@ def _same_kind(value, default) -> bool:
 def table(name: str, cwd=None) -> dict:
     """One governance table. A value of the wrong type keeps the default."""
     merged = dict(GOVERNANCE[name])
-    repo, _ = find_repo_config(cwd)
-    for layer, is_repo in ((user_config().get(name), False), (repo.get(name), True)):
-        if not isinstance(layer, dict):
-            continue
-        for key, value in layer.items():
-            if key in merged and _same_kind(value, merged[key]) and not (is_repo and key in USER_ONLY_KEYS.get(name, ())):
-                merged[key] = value
+    mine = user_config().get(name)
+    for key, value in (mine if isinstance(mine, dict) else {}).items():
+        if key in merged and _same_kind(value, merged[key]):
+            merged[key] = value
+    repo = find_repo_config(cwd)[0].get(name)
+    for key, value in (repo if isinstance(repo, dict) else {}).items():
+        if key in TIGHTEN[name] and _same_kind(value, merged[key]):
+            merged[key] = TIGHTEN[name][key](value, merged[key])
     return merged
 
 

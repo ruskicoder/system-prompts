@@ -25,8 +25,9 @@ class RunnerError(Exception):
 
 
 def child_env() -> dict[str, str]:
-    """os.environ minus CLAUDECODE, as run_eval.py does. Never written to disk."""
-    return {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+    """os.environ minus CLAUDECODE, with the harness governance gates off, as run_eval.py does.
+    Never written to disk."""
+    return {**{k: v for k, v in os.environ.items() if k != "CLAUDECODE"}, "PO_HARNESS_GATES": "off"}
 
 
 def available_mb() -> int | None:

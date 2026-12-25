@@ -44,13 +44,13 @@ class Gov(TempHome):
     def installed(self, stamp):
         h.write_json(h.state_dir() / "install-manifest.json", {"gates_installed_at": stamp})
 
-    def write_transcript(self, tokens, path=None, started=None, extra=()):
+    def write_transcript(self, tokens, path=None, started=None, extra=(), model="claude-opus-5-5"):
         stamp = dt.datetime.fromtimestamp(started or time.time(), dt.timezone.utc).isoformat()
         usage = {"input_tokens": 2, "cache_creation_input_tokens": 1000,
                  "cache_read_input_tokens": tokens - 1002, "output_tokens": 5}
         rows = [{"type": "user", "timestamp": stamp, "message": {"content": "please fix the parser"}},
                 *extra,
-                {"type": "assistant", "timestamp": stamp, "isSidechain": False, "message": {"usage": usage}}]
+                {"type": "assistant", "timestamp": stamp, "isSidechain": False, "message": {"model": model, "usage": usage}}]
         (path or self.transcript).write_text("".join(json.dumps(r) + "\n" for r in rows))
 
     def percent(self, value, path=None):

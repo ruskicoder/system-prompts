@@ -433,7 +433,8 @@ class InstallerTests(TempHome):
         self.assertFalse((claude / "agents" / "ingest.md").exists())
         self.assertTrue((claude / "agents" / "reviewer.md").exists())
         self.assertEqual("legacy rules\n", legacy.read_text())
-        self.assertFalse(ih.data_home().exists())
+        left = sorted(p.relative_to(ih.data_home()).as_posix() for p in ih.data_home().rglob("*") if p.is_file())
+        self.assertEqual(sorted(f"scripts/{name}" for name in ih.ENTRY_POINTS), left)  # no-op hook stubs only
 
     def test_codex_install(self):
         codex = self.home / ".codex"

@@ -64,16 +64,33 @@ def audit(ctx: ledger.Ctx, data: dict) -> tuple[str, str]:
             f"verbatim, then stop.\n\n{table}"), ""
 
 
+def words_of(text: str) -> str:
+    return " ".join(str(text).lower().split())
+
+
+def names_scope(quote: str, contract: dict) -> bool:
+    """Whether the quote names a path or a target of the contract."""
+    for entry in [*contract.get("paths", []), *contract.get("targets", [])]:
+        stem = re.split(r"[*?\[]", entry)[0].rstrip("/")
+        for name in {stem, stem.rsplit("/", 1)[-1]}:
+            if len(name) > 1 and re.search(rf"(?<![\w-]){re.escape(name.lower())}(?![\w-])", quote):
+                return True
+    return False
+
+
 def clarifier(ctx: ledger.Ctx, data: dict) -> None:
-    """A `clear` verdict counts only when its quotes are words the user typed."""
+    """A `clear` verdict counts only when each quote sits inside one message the user typed, and one
+    quote names the contract's scope. A contract that needs a yes stays unconfirmed."""
     if str(data.get("agent_type") or "").split(":")[-1] != "intent-clarifier" or not ledger.afk_active(ctx.scope):
         return
     reply = str(data.get("last_assistant_message") or "")
     verdict = re.search(r"VERDICT:\W*(clear|unclear)\b", reply, re.I)
-    quotes = [" ".join((a or b).lower().split()) for a, b in QUOTE_RE.findall(reply)]
-    said = " ".join(" ".join(ctx.scope.get("prompts", [])).lower().split())
+    quotes = [words_of(a or b) for a, b in QUOTE_RE.findall(reply)]
+    said = [words_of(p) for p in ctx.scope.get("prompts", [])]
     contract = ctx.scope.get("contract")
-    if verdict and verdict.group(1).lower() == "clear" and contract and quotes and all(q in said for q in quotes):
+    if (verdict and verdict.group(1).lower() == "clear" and contract and not contract.get("needs_yes") and quotes
+            and all(any(q in message for message in said) for q in quotes)
+            and any(names_scope(q, contract) for q in quotes)):
         contract["clarified"] = True
         ledger.add_decision(ctx, f"intent-clarifier read the scope as clear from: \"{quotes[0][:80]}\"", 2,
                             source="clarifier", undo="tell me the scope is different")

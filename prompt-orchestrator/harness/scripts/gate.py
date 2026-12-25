@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
+import time
 from pathlib import Path
 
 import harness_lib as h
@@ -18,6 +21,33 @@ import rotation
 
 SPAWN_TOOLS = ("Agent", "Task", "Workflow", "SendMessage")
 CREATED_KEPT = 500
+# The prompt hook reads these from a prompt as the user's own words, so model-written text must not carry one.
+PHRASE_RE = re.compile(r"harness\s+(?:grant|afk|rotate|intent)\s*:", re.I)
+CLI_RE = re.compile(r"(?:^|[\s;&|(/\"'=])(?:claude|codex)(?=$|[\s\"';&|)<])")
+CARRIER_TOOLS = (*SPAWN_TOOLS, "CronCreate", "ScheduleWakeup", "RemoteTrigger")
+CARRIER_RE = re.compile(r"session|send|message|reply|task|schedul|answer|prompt|trigger")
+
+
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (dict, list)):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from strings(item)
+
+
+def carries_phrase(tool: str, tool_input: dict) -> bool:
+    """Whether a call would put a user-only phrase into another prompt: a new session, a message, a timer."""
+    command = tool_input.get("command")
+    if isinstance(command, str):
+        if not CLI_RE.search(command):
+            return False
+        texts = [command.replace('"', " ").replace("'", " ")]
+    elif tool in CARRIER_TOOLS or (tool.startswith("mcp__") and CARRIER_RE.search(tool.split("__", 1)[1])):
+        texts = strings(tool_input)
+    else:
+        return False
+    return any(PHRASE_RE.search(h.own_words(text)) for text in texts)
 
 
 def answer(decision: str, reason: str) -> dict:
@@ -25,7 +55,7 @@ def answer(decision: str, reason: str) -> dict:
 
 
 def verify_stage(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict) -> dict | None:
-    """Between takeover and `rotate verify`: read and check, change nothing."""
+    """Between takeover and `rotate verify`: read and run checks, but no write, spawn or tier 3."""
     path = tool_input.get("file_path") or tool_input.get("notebook_path")
     if tool == "Read" and path:
         real = str(risk.resolve(str(path), Path(data.get("cwd") or ".")))
@@ -33,15 +63,43 @@ def verify_stage(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict) -> di
         return None
     if tool in rotation.WRITE_TOOLS and path and os.path.realpath(path) == os.path.realpath(rotation.receipt_path(ctx)):
         return None
-    verdict = risk.evaluate(tool, tool_input, data.get("cwd"), home=ctx.session.get("home"),
-                            lineage_dir=ctx.ldir, lineage_base=ledger.lineage_base(data.get("cwd")))
+    verdict = evaluate(ctx, data, tool, tool_input, None)
     blocked = (tool in (*SPAWN_TOOLS, *rotation.WRITE_TOOLS) or tool in risk.TIMER_TOOLS
-               or tool.endswith("start_session") or verdict.tier >= 2 or bool(verdict.writes))
+               or tool.endswith("start_session") or verdict.tier >= 3 or bool(verdict.writes)
+               or bool(verdict.classes & {"commit", "git"}))
     if not blocked:
         return None
     return answer("deny", "harness rotation: verify the handover first. Read the handover file and each Read first "
                           f"path, write the results to {rotation.receipt_path(ctx).as_posix()}, then run "
                           f"{rotation.ctl()} rotate verify --session {ctx.sid}")
+
+
+def evaluate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict, contract):
+    cwd = data.get("cwd")
+    rcfg = h.table("risk", cwd)
+    return risk.evaluate(tool, tool_input, cwd, contract, home=ctx.session.get("home"),
+                         created=ctx.session.get("created", []), lineage_dir=ctx.ldir,
+                         lineage_base=ledger.lineage_base(cwd), unknown_tier=rcfg["unknown_bash_tier"],
+                         rules=rcfg["rules"])
+
+
+def back_up(ctx: ledger.Ctx, verdict) -> bool:
+    """Copy the git-ignored files a call is about to overwrite, so the overwrite can be undone."""
+    if not verdict.backup:
+        return True
+    folder = h.state_dir() / "backups" / "files" / h.safe_name(ctx.sid)
+    copies = []
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        for source in verdict.backup:
+            target = folder / f"{time.time_ns()}-{Path(source).name}"
+            shutil.copyfile(source, target)
+            os.chmod(target, 0o600)
+            copies.append(target.as_posix())
+    except OSError:
+        return False
+    verdict.undo = "copy back from " + ", ".join(copies)
+    return True
 
 
 def rotation_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict, cfg: dict):
@@ -77,6 +135,8 @@ def intent_gate(ctx: ledger.Ctx, data: dict, verdict, cfg: dict, afk: bool, key:
     env = risk.Env(cwd=Path(cwd or "."), home=Path(ctx.session.get("home") or cwd or "."),
                    contract={"paths": (contract or {}).get("paths", [])})
     drift = intent.drifted_paths(contract, verdict.writes, lambda p: risk.in_contract(Path(p), env))
+    if "commit" in verdict.classes <= {"commit", "git"} and not (contract or {}).get("rejected"):
+        return None  # a local commit never waits for the user
     hint = intent.propose_hint(rotation.ctl(), ctx.sid)
     if drift:
         contract["drifted"] = True
@@ -87,7 +147,8 @@ def intent_gate(ctx: ledger.Ctx, data: dict, verdict, cfg: dict, afk: bool, key:
     elif not contract:
         problem = f"there is no intent contract yet. Restate the task to the user and record it first: {hint}"
     elif contract.get("needs_yes") and not contract.get("confirmed"):
-        problem = "the scope is wide or was widened, so it needs the user's yes. Ask, then end your turn."
+        problem = ("the scope is empty, wide, widened or was rejected, so it needs the user's yes. Ask, then end "
+                   "your turn.")
     elif afk and not (contract.get("confirmed") or contract.get("clarified")):
         problem = "the contract is not confirmed and the user is away."
     else:
@@ -116,10 +177,9 @@ def risk_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict) -> dict 
         return answer("deny", f"harness AFK: the user is away. Record the question with {rotation.ctl()} park "
                               f"--session {ctx.sid} --question \"...\" and continue.")
     contracted = bool(ctx.ldir) and icfg["mode"] != "off" and not scope.get("intent_off")
-    verdict = risk.evaluate(
-        tool, tool_input, cwd, intent.view(scope.get("contract")) if contracted else None,
-        home=ctx.session.get("home"), created=ctx.session.get("created", []), lineage_dir=ctx.ldir,
-        lineage_base=ledger.lineage_base(cwd), unknown_tier=rcfg["unknown_bash_tier"], rules=rcfg["rules"])
+    verdict = evaluate(ctx, data, tool, tool_input, intent.view(scope.get("contract")) if contracted else None)
+    if not back_up(ctx, verdict):
+        verdict.floor = 3
     tier = verdict.tier
     if tier < 1:
         return None
@@ -129,7 +189,7 @@ def risk_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict) -> dict 
     grantable = classes & set(ledger.GRANT_CLASSES)
     granted = (not agent and not verdict.critical and "harness" not in classes and bool(grantable)
                and grantable <= ledger.granted(scope))
-    if contracted and not agent and not granted:
+    if contracted and not agent and not granted and not verdict.free:
         stop = intent_gate(ctx, data, verdict, icfg, afk, key)
         if stop:
             return stop
@@ -167,6 +227,9 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict | None:
     if not ctx.ldir and h.grace(ctx.session, data.get("transcript_path")):
         return None
     ctx.session.setdefault("home", os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd"))
+    if carries_phrase(tool, tool_input):
+        return answer("deny", "harness: only the user types the grant, AFK, rotate and intent phrases. Remove the "
+                              "phrase, or ask the user to type it in their own session.")
     context, found = "", None
     if not data.get("agent_id"):
         ctx.session["cwd"] = data.get("cwd")
@@ -176,9 +239,10 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict | None:
             found, context, settled = rotation_gate(ctx, data, tool, tool_input, cfg)
             if settled:
                 return found
-        if ctx.rot.get("stage") == "verifying":
-            found = verify_stage(ctx, data, tool, tool_input)
-    if not found:
+    verifying = not data.get("agent_id") and ctx.rot.get("stage") == "verifying"
+    if verifying:
+        found = verify_stage(ctx, data, tool, tool_input)
+    elif not found:
         found = risk_gate(ctx, data, tool, tool_input)
     if context:
         found = {**(found or {}), "additionalContext": context}
