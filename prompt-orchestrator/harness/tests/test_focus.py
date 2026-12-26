@@ -83,7 +83,7 @@ class FocusTests(Gov):
         self.plan()
         self.prompt("status?")
         reason = self.stop("Half done. Shall I go on?")["reason"]
-        self.assertIn("do not ask for leave", reason)
+        self.assertIn("question dialog", reason)
         self.assertNotIn("harness focus", reason)
 
     def test_stop_and_a_new_task_clear_the_record(self):

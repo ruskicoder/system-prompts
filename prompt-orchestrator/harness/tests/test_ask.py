@@ -30,37 +30,19 @@ class AskDialog(Gov):
     def asks(self, *rows, **kw):
         return "harness ask" in self.stop(*rows, **kw).get("reason", "")
 
-    def test_asking_leave_to_continue_is_refused(self):
-        for reply in ("Half done. Shall I go on?", "Want me to fix the other one too?", "Tests pass. Proceed?",
-                      "Should I merge it now?", "Shall I continue or stop?",
-                      "May I read the containers and the check log, with no change anywhere?",
-                      "Do I start with MeTube now?", "Do you confirm the read-only restatement?"):
-            with self.subTest(reply=reply):
-                self.assertIn("do not ask for leave", self.stop(reply=reply).get("reason", ""))
+    def test_the_gate_never_refuses_a_question(self):
+        ask = {"questions": [{"question": "Do I install today?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
+        for _ in range(3):
+            self.assertIsNone(self.decision(self.gate("AskUserQuestion", ask)))
+            self.assertIsNone(self.decision(self.gate("mcp__ccd_turn__wrap_up", {"ask": "Should I go on?"})))
 
-    def test_a_real_choice_is_not_a_leave_question(self):
-        for reply in ("Which should I build first?", "Should I use SQLite or Postgres?",
-                      "Shall I delete the old volume?"):
-            with self.subTest(reply=reply):
-                self.assertNotIn("do not ask for leave", self.stop(reply=reply).get("reason", ""))
+    def test_the_stop_hook_never_refuses_a_text_question(self):
+        self.assertNotIn("do not ask", self.stop(reply="Half done. Shall I go on?").get("reason", ""))
 
     def test_stop_from_the_user_ends_the_work(self):
         order = {"type": "user", "message": {"content": "stop"}}
         self.assertEqual({}, self.stop(order, said("Stopped. Shall I go on later?"),
                                        reply="Stopped. Shall I go on later?"))
-
-    def test_an_offer_after_an_interrupt_passes(self):
-        cut = {"type": "user", "message": {"content": "[Request interrupted by user for tool use]"}}
-        offer = "Stopped. Shall I go on?"
-        self.assertEqual({}, self.stop(cut, said(offer), reply=offer))
-        self.assertIsNone(self.decision(self.gate("mcp__ccd_turn__wrap_up", {"ask": "Should I go on?"})))
-
-    def test_the_gate_refuses_a_leave_dialog(self):
-        leave = {"questions": [{"question": "Shall I go on?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
-        choice = {"questions": [{"question": "Which service?", "options": [{"label": "Small"}, {"label": "Big"}]}]}
-        self.assertEqual("deny", self.decision(self.gate("AskUserQuestion", leave)))
-        self.assertIsNone(self.decision(self.gate("AskUserQuestion", choice)))
-        self.assertEqual("deny", self.decision(self.gate("mcp__ccd_turn__wrap_up", {"ask": "Should I deploy it?"})))
 
     def test_an_option_table_needs_the_dialog(self):
         self.assertTrue(self.asks(said("Two ways.\n\n" + TABLE)))
