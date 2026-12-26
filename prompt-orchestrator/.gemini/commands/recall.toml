@@ -1,0 +1,2 @@
+description = "Reconstruct your recent working context from your own chat history, live state, and the shared record (user reports, prior fixes, incidents), then hand back a tight current-state brief. Use for..."
+prompt = "This is the 'recall' skill from the prompt-orchestrator framework. Read and follow the instructions in '.agents/skills/recall/SKILL.md' (canonical source: 'skills/recall.md') exactly, then apply them to: {{args}}"

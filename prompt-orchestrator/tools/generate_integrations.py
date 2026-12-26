@@ -104,6 +104,7 @@ def parse_entry(path: Path) -> dict:
     description = clean(data.get("description"))
     argument_hint = clean(data.get("argument-hint")) or None
     license_ = clean(data.get("license")) or None
+    manual_only = data.get("disable-model-invocation") is True or None
 
     if not name:
         raise ValueError(f"{path}: missing 'name' in frontmatter")
@@ -132,6 +133,7 @@ def parse_entry(path: Path) -> dict:
         "description": description,
         "argument_hint": argument_hint,
         "license": license_,
+        "manual_only": manual_only,
         "body": body.rstrip() + "\n",
         "assets": assets if assets.is_dir() else None,
     }
@@ -175,6 +177,7 @@ def write_skill_md(entry: dict, base_dir: Path) -> None:
             "description": entry["description"],
             "argument-hint": entry["argument_hint"],
             "license": entry["license"],
+            "disable-model-invocation": entry["manual_only"],
         }
     )
     header = ""
