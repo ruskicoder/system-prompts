@@ -101,10 +101,10 @@ class AfkTests(Gov):
         self.assertFalse(ledger.afk_active(self.ctx().scope))
         self.assertEqual("ask", self.decision(self.bash(STOPPED, sid="s9")))
 
-    def test_afk_refuses_questions_and_lets_work_run(self):
+    def test_afk_lets_questions_and_work_run(self):
         self.contract("src")
         self.prompt("harness afk: 1h")
-        self.assertEqual("deny", self.decision(self.gate("AskUserQuestion", {"questions": []})))
+        self.assertIsNone(self.decision(self.gate("AskUserQuestion", {"questions": []})))
         self.assertIsNone(self.bash("git push origin feat"))
 
     def test_24_replay_runs_once_and_stamps_the_reply(self):

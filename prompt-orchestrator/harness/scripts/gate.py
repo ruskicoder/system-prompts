@@ -18,7 +18,6 @@ import time
 from pathlib import Path
 
 import focus
-import ask
 import harness_lib as h
 import housekeeping
 import intent
@@ -135,8 +134,7 @@ def intent_gate(ctx: ledger.Ctx, data: dict, verdict, cfg: dict, afk: bool, key:
     hint = "To settle intent without the user, spawn the intent-clarifier agent with the user's words."
     if h.table("afk", cwd)["clarify_tier"] == "frontier" and scope.get("afk", {}).get("frontier"):
         hint = hint[:-1] + " on model fable."
-    return answer("deny", f"harness AFK: parked for the user ({problem}) {hint} Continue with other work and do not "
-                          "ask now.")
+    return answer("deny", f"harness AFK: parked for the user ({problem}) {hint} Continue with other work.")
 
 
 def short(target: str, home) -> str:
@@ -162,12 +160,6 @@ def risk_gate(ctx: ledger.Ctx, data: dict, tool: str, tool_input: dict) -> dict 
     scope = ctx.scope
     rcfg, icfg = h.table("risk", cwd), h.table("intent", cwd)
     afk = ledger.afk_active(scope)
-    if not agent and h.table("ask", cwd)["enabled"] and ask.permission_dialog(tool, tool_input) \
-            and not ask.stopped(ask.turn(data.get("transcript_path"))[2]):
-        return answer("deny", ask.CONTINUE)
-    if tool == "AskUserQuestion" and afk and not agent:
-        return answer("deny", f"harness AFK: the user is away. Record the question with {h.ctl()} park "
-                              f"--session {ctx.sid} --question \"...\" and continue.")
     if rcfg["mode"] == "off":
         return None
     quiet = ledger.gates_skipped(ctx, cwd)

@@ -1,7 +1,6 @@
-"""Questions to the user: no asking for leave to continue, and real choices go to a question dialog.
+"""Questions to the user are never refused, and real choices go to a question dialog.
 
-The user's request already covers the next step, so "shall I go on?" is refused and the step runs.
-Only the user's "stop" ends the work.
+No hook denies a question, and the session asks as often as needed.
 
 Choices written as a chat table, or as one line in the next-step box, are easy to miss, and the work
 then waits until the user notices. At Stop, when the turn since the last user message holds such a
@@ -24,55 +23,13 @@ CHOICE_TABLE_RE = re.compile(
 QUESTION_RE = re.compile(
     r"\b(?:(?:which|what)\b[^.?!\n]{0,80}\b(?:you|should i|shall i)|do you (?:want|prefer|confirm|agree)|"
     r"would you (?:like|prefer|rather)|shall i|should i|may i|can i go ahead|your call)\b[^.!\n]{0,160}\?", re.I)
-# Asking for leave to act. A question that offers two real options ("A or B", "which") is a choice.
-PERMISSION_RE = re.compile(
-    r"(?:\b(?:(?:shall|should|may|can|could|do) (?:i|we)\b(?! (?:need|have to|understand|know|expect|see)\b)|"
-    r"(?:do you )?want me to|would you like me to|(?:ready|ok|okay) to (?:proceed|continue)|"
-    r"(?:do you |please )?confirm\b)[^.!?\n]{0,160}|(?:^|(?<=[.!] ))(?:proceed|continue|go ahead|go on|keep going))\?",
-    re.I | re.M)
-REAL_CHOICE_RE = re.compile(
-    r"\b(?:which|what|how|where)\b|\bor\b(?!\s+(?:should i |shall i |do i )?(?:stop|wait|not|pause|leave|hold))", re.I)
-# The cases that still need the user. A question about them passes.
-GRAVE_RE = re.compile(r"\b(?:delet\w*|drop\w*|destroy\w*|wipe\w*|format\w*|force.?push\w*|rm -rf|reset --hard)\b", re.I)
-GO_LABELS = {"yes", "no", "continue", "proceed", "stop", "wait", "go ahead", "go on", "not now", "later", "ok"}
 STOP_WORDS_RE = re.compile(r"\A\W*(?:please )?(?:stop|halt|cancel|abort|pause|enough)\b", re.I)
 INTERRUPT = "[Request interrupted by user"
-CONTINUE = ("harness ask: do not ask for leave to go on. The request already covers the next step, so do the step "
-            "now and report it. Work stops only when the user says stop. A step outside the request is not done "
-            "and not asked about, so name the step in the report as a follow-up.")
 
 
 def stopped(message: str) -> bool:
     """Whether the user's last message stops the work, by a stop word or by an interrupt."""
     return bool(STOP_WORDS_RE.search(h.own_words(message))) or message.lstrip().startswith(INTERRUPT)
-
-
-def permission(text: str) -> bool:
-    """Whether the text asks for leave to act. The whole sentence decides, so "Which should I ...?" passes."""
-    for found in PERMISSION_RE.finditer(text):
-        start = max(text.rfind(mark, 0, found.start()) for mark in ".!?\n") + 1
-        sentence = text[start:found.end()]
-        if not REAL_CHOICE_RE.search(sentence) and not GRAVE_RE.search(sentence):
-            return True
-    return False
-
-
-def permission_dialog(tool: str, tool_input: dict) -> bool:
-    """A question tool call whose every question only asks for leave to act."""
-    if tool == BOX:
-        return permission(str(tool_input.get("ask") or ""))
-    if tool != DIALOG:
-        return False
-    questions = [q for q in tool_input.get("questions") or [] if isinstance(q, dict)]
-
-    def only_leave(question: dict) -> bool:
-        said = str(question.get("question") or "")
-        labels = {re.sub(r"\s*\(recommended\)|[^\w ]", "", str(o.get("label", "")).lower()).strip()
-                  for o in question.get("options") or [] if isinstance(o, dict)}
-        return not GRAVE_RE.search(said) and (permission(said) or bool(labels) and labels <= GO_LABELS
-                                              and not REAL_CHOICE_RE.search(said))
-
-    return bool(questions) and all(only_leave(q) for q in questions)
 
 
 REASON = ("harness ask: this turn puts a choice to the user, and no question dialog was shown. Call "
@@ -135,7 +92,4 @@ def stop_reason(data: dict, cwd) -> str:
     reply = str(data.get("last_assistant_message") or "")
     if reply and reply not in texts:
         texts.append(reply)
-    asked = [str(d.get("ask") or "") for name, d in calls if name == BOX]
-    if any(permission(h.own_words(text)) for text in [reply, *asked]):
-        return CONTINUE
     return REASON if open_choice(texts, calls) else ""
