@@ -5,7 +5,7 @@ disable-model-invocation: true
 license: MIT (Copyright (c) 2026 Lauren Tan; cursor/plugins, pstack/skills/recall). Complete terms in LICENSE.txt
 origin: third-party
 vetting: passed
-vetted: 2026-12-27
+vetted: 2026-12-26
 ---
 
 # Recall
