@@ -57,8 +57,8 @@ rewrites or checks a rotation. Run the handover without asking.
    - The running sessions with their ids and the open items.
    - The timers to create again.
    - What worked, what failed and the work method.
-2. Get the successor. With a waiting successor, send it the handover path and your session id with
-   `SendMessage`. Without a waiting successor, call `start_session` with `initiation` `user_asked`, a fresh
+2. Get the successor. With a waiting successor, send the successor the handover path and your session id
+   with `SendMessage`. Without a waiting successor, call `start_session` with `initiation` `user_asked`, a fresh
    context, `use_worktree` false and the next name, so "Orchestrator 16" follows "Orchestrator 15". The brief
    names the new session, tells the new session to read the handover file first, and gives your session id.
 3. Call `detach_session` with the new session id, and delete your own timers.
