@@ -33,8 +33,8 @@ Agents declare a tier, never a model. The active plan profile maps tiers to mode
 | Lean | weekly 95%+ | weekly 90%+ | minimal threads; follow "Weekly limit" in the `governance` skill |
 | Dormant | weekly 98%+ | weekly 95%+ | sleep until the reset; follow "Weekly limit" in the `governance` skill |
 
-- A mode changes tier choice, fan-out and running threads. Never lower an agent's effort; effort is never `low`. <!-- prose-allow -->
-- Stale tag (the Claude desktop app): read `get_usage` at the start of long work and at periodic checks, else use Normal.
+- Modes change tier choice, fan-out and running threads. Never lower an agent's effort; effort is never `low`. <!-- prose-allow -->
+- With a stale tag in the Claude desktop app, read `get_usage` at the start of long work and at periodic checks, else use Normal.
 
 ## 3. Frontier tier (Fable) protocol
 
