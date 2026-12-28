@@ -42,15 +42,27 @@ HEAD = ("[harness record: written by the hooks from the transcripts of this proj
 
 # ---------------------------------------------------------------- the file
 
-def project(cwd) -> str:
+def transcript_of(sid: str) -> str:
+    base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    found = glob.glob(os.path.join(base, "projects", "*", f"{glob.escape(sid)}.jsonl")) if sid else []
+    return found[0] if found else ""
+
+
+def project(cwd, transcript=None) -> str:
+    """The app files a transcript under the folder the session started in, and a `cd` does not move it.
+    The shell folder would split one project into several records, so it is the last resort."""
+    transcript = transcript or transcript_of(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
+    if transcript:
+        folder = os.path.basename(os.path.dirname(os.path.abspath(str(transcript))))
+        return re.sub(r"--claude-worktrees-.*$", "", folder)
     root = h.find_repo_config(cwd)[1] or h.git_root(cwd or ".") or cwd or "."
     return re.sub(r"[/\\]\.claude[/\\]worktrees[/\\].*$", "", os.path.abspath(str(root)))
 
 
-def record_path(cwd):
-    root = project(cwd)
+def record_path(cwd, transcript=None):
+    root = project(cwd, transcript)
     digest = hashlib.sha1(root.encode("utf-8", "replace")).hexdigest()[:10]
-    return h.state_dir() / "history" / f"{h.safe_name(os.path.basename(root))}-{digest}.jsonl"
+    return h.state_dir() / "history" / f"{h.safe_name(os.path.basename(root)[-60:])}-{digest}.jsonl"
 
 
 def load(path) -> list[dict]:
@@ -181,7 +193,7 @@ def add(path, rows: list[dict]) -> None:
 def keep(data: dict, now: float | None = None):
     """Copy what is new into the record. The first run of a project also reads its recent transcripts."""
     sid, cwd, transcript = data.get("session_id"), data.get("cwd"), data.get("transcript_path")
-    path = record_path(cwd)
+    path = record_path(cwd, transcript)
     if not sid:
         return path
     with h.lock(f"history-{path.stem}", timeout=8.0, stale=60.0):

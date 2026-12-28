@@ -25,6 +25,13 @@ QUESTION_RE = re.compile(
     r"would you (?:like|prefer|rather)|shall i|should i|may i|can i go ahead|your call)\b[^.!\n]{0,160}\?", re.I)
 STOP_WORDS_RE = re.compile(r"\A\W*(?:please )?(?:stop|halt|cancel|abort|pause|enough)\b", re.I)
 INTERRUPT = "[Request interrupted by user"
+QUIET_RE = re.compile(r"\b(?:(?:do not|don't|dont) wake|nothing (?:should |must )?wakes?|going to (?:sleep|bed)|"
+                      r"good ?night)\b", re.I)
+
+
+def quiet(message: str) -> bool:
+    """Whether the user's last message says that nothing must wake or wait for them."""
+    return bool(QUIET_RE.search(h.own_words(message)))
 
 
 def stopped(message: str) -> bool:
@@ -42,9 +49,10 @@ REASON = ("harness ask: this turn puts a choice to the user, and no question dia
           "it unblocks.")
 
 
-def turn(path) -> tuple[list[str], list[tuple[str, dict]], str]:
-    """(assistant texts, tool calls, message) since the last message the session received."""
-    message = ""
+def turn(path) -> tuple[list[str], list[tuple[str, dict]], str, bool]:
+    """(assistant texts, tool calls, last typed message, whether the user started this turn). A timer, a
+    session message or a task note starts a turn that nobody watches."""
+    message, watched = "", True
     texts: list[str] = []
     calls: list[tuple[str, dict]] = []
     lines, _ = rotation.tail_lines(path, TAIL_BYTES) if path else ([], False)
@@ -64,6 +72,7 @@ def turn(path) -> tuple[list[str], list[tuple[str, dict]], str]:
             if isinstance(content, str) or (blocks and not any(
                     isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks)):
                 texts, calls = [], []
+                watched = not row.get("isMeta") and (row.get("origin") or {}).get("kind") in (None, "human")
                 if not row.get("isMeta"):
                     message = content if isinstance(content, str) else " ".join(
                         str(b.get("text", "")) for b in blocks if isinstance(b, dict))
@@ -73,7 +82,7 @@ def turn(path) -> tuple[list[str], list[tuple[str, dict]], str]:
                     texts.append(str(block.get("text", "")))
                 elif isinstance(block, dict) and block.get("type") == "tool_use":
                     calls.append((str(block.get("name")), block.get("input") or {}))
-    return texts, calls, message
+    return texts, calls, message, watched
 
 
 def open_choice(texts: list[str], calls: list[tuple[str, dict]]) -> bool:
@@ -90,8 +99,8 @@ def stop_reason(data: dict, cwd) -> str:
     """The block reason, or nothing. Asked once per stop chain, so a session cannot loop."""
     if data.get("stop_hook_active") or not h.table("ask", cwd)["enabled"]:
         return ""
-    texts, calls, message = turn(data.get("transcript_path"))
-    if stopped(message):
+    texts, calls, message, watched = turn(data.get("transcript_path"))
+    if stopped(message) or quiet(message) or not watched:  # a dialog nobody sees stalls the session
         return ""
     reply = str(data.get("last_assistant_message") or "")
     if reply and reply not in texts:

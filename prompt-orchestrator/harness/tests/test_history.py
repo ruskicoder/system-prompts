@@ -91,19 +91,19 @@ class History(Gov):
         path = self.session("o28", "orchestrator 28", typed(time.time(), "Install it in five minutes."))
         history.keep(self.data("o28", path, "Stop"))
         history.keep(self.data("o28", path, "Stop"))
-        rows = history.load(history.record_path(str(self.repo)))
+        rows = history.load(history.record_path(str(self.repo), path))
         self.assertEqual(["Install it in five minutes."], [r["text"] for r in rows])
 
     def test_a_timer_prompt_is_not_recorded_as_the_user(self):
         beat = {"type": "user", "timestamp": iso(time.time()), "message": {"content": "Orchestrator heartbeat."}}
         path = self.session("o28", "orchestrator 28", beat)
         history.keep(self.data("o28", path, "UserPromptSubmit", prompt="Orchestrator heartbeat."))
-        self.assertEqual([], history.load(history.record_path(str(self.repo))))
+        self.assertEqual([], history.load(history.record_path(str(self.repo), path)))
 
     def test_a_project_with_one_session_gets_nothing(self):
         path = self.session("s1", "fix", typed(time.time() - 60, "fix the parser"))
         self.assertEqual("", self.shown("s2", self.session("s2", "next")).strip())
-        self.assertTrue(history.load(history.record_path(str(self.repo))), path)
+        self.assertTrue(history.load(history.record_path(str(self.repo), path)))
 
     def test_long_reports_do_not_crowd_out_the_user(self):
         now = time.time()

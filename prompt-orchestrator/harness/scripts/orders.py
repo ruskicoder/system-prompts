@@ -1,4 +1,5 @@
-"""Order ledger: every message the user types is an open order until it is closed with proof.
+"""Order ledger: a request the user types is an open order until it is closed with proof.
+Complaints and stray keys open no order.
 
 The orders come from the rows of the project record that the app marks as typed. A session closes an order
 with `harnessctl.py order`, and the Stop hook checks the proof against the transcript before the close counts.
@@ -15,6 +16,7 @@ with `harnessctl.py order`, and the Stop hook checks the proof against the trans
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 
@@ -26,37 +28,56 @@ import rotation
 VERBS = ("done", "answered", "talk", "dropped")
 TALK_WORDS, MIN_PROOF, SHOW_OPEN, SHOW_SETTLED, TEXT = 8, 8, 25, 20, 220
 WAKE_MINUTES, MAX_WAKES = 10, 3
+URL_RE = re.compile(r"https?://\S+")
+VERBS_OF_WORK = ("add|apply|archive|ask|audit|build|cancel|change|check|clean|close|commit|compare|continue|create|"
+                 "delete|deploy|design|disable|do|download|draft|enable|explain|find|finish|fix|give|go|hand|"
+                 "implement|improve|install|investigate|keep|list|look|make|merge|message|move|open|pause|plan|push|"
+                 "put|read|reinstall|release|remove|rename|report|research|restart|restore|resume|revert|review|"
+                 "rotate|run|scan|search|send|set|show|start|stop|summarize|take|tell|test|turn|update|upload|use|"
+                 "verify|vet|wait|write")
+ACTION_RE = re.compile(r"(?:^|[.!?;:,\n]\s*|\b(?:please|pls|and|then|now|just|also|you must|you should|can you|"
+                       rf"could you|you to)\s+)(?:{VERBS_OF_WORK}|have a look)\b", re.I)
+WANT_RE = re.compile(r"\b(?:i (?:want|need|expect|demand)|you (?:need to|have to)|make sure|fail(?:s|ed)?|broken|"
+                     r"error|crash(?:es|ed)?|bug|problem|issue|not working|does(?:n't| not) work)\b", re.I)
 
 
-def path_of(cwd):
-    return history.record_path(cwd).with_suffix(".orders.json")
+def is_order(text: str) -> bool:
+    """Whether the message asks for something: a question, a work verb that opens a clause, a wish or a fault.
+    Complaints and stray keys stay in the record and open no order."""
+    words = URL_RE.sub(". ", h.own_words(text))
+    return "?" in words or bool(ACTION_RE.search(words) or WANT_RE.search(words))
 
 
-def read(cwd) -> dict:
-    return h.read_json(path_of(cwd), None) or {"since": 0, "next": 1, "orders": []}
+def path_of(cwd, transcript=None):
+    return history.record_path(cwd, transcript).with_suffix(".orders.json")
 
 
-def locked(cwd):
-    return h.lock(f"orders-{path_of(cwd).stem}", timeout=8.0, stale=60.0)
+def read(cwd, transcript=None) -> dict:
+    return h.read_json(path_of(cwd, transcript), None) or {"since": 0, "next": 1, "orders": []}
+
+
+def locked(cwd, transcript=None):
+    return h.lock(f"orders-{path_of(cwd, transcript).stem}", timeout=8.0, stale=60.0)
 
 
 def sync(data: dict, now: float | None = None) -> dict:
-    """Open an order for each typed row the ledger does not hold. Rows older than the ledger stay out."""
-    cwd = data.get("cwd")
+    """Open an order for each typed request the ledger does not hold. Rows older than the ledger stay out."""
+    cwd, transcript = data.get("cwd"), data.get("transcript_path")
     rows = history.load(history.keep(data))
     if not any(r.get("kind") == "report" for r in rows):  # one session works alone: no ledger
-        return read(cwd)
-    with locked(cwd):
-        book = read(cwd)
+        return read(cwd, transcript)
+    with locked(cwd, transcript):
+        book = read(cwd, transcript)
         if not book["since"]:
             book["since"] = (now or time.time()) - 3600
         held = {(o["at"], o["text"]) for o in book["orders"]}
         for made in rows:
-            if made["kind"] == "you" and made["at"] >= book["since"] and (made["at"], made["text"]) not in held:
+            if made["kind"] == "you" and made["at"] >= book["since"] and (made["at"], made["text"]) not in held \
+                    and is_order(made["text"]):
                 book["orders"].append({"id": book["next"], "at": made["at"], "sid": made["sid"], "text": made["text"],
                                        "status": "open", "proof": "", "claim": None, "nagged": False})
                 book["next"] += 1
-        h.write_json(path_of(cwd), book)
+        h.write_json(path_of(cwd, transcript), book)
     return book
 
 
@@ -85,10 +106,10 @@ def listing(book: dict) -> str:
 
 # ---------------------------------------------------------------- closing and proof
 
-def claim(cwd, number: int, verb: str, proof: str, sid: str) -> str:
+def claim(cwd, number: int, verb: str, proof: str, sid: str, transcript=None) -> str:
     """Note a session's claim. The Stop hook of that session checks it."""
-    with locked(cwd):
-        book = read(cwd)
+    with locked(cwd, transcript):
+        book = read(cwd, transcript)
         order = next((o for o in book["orders"] if o["id"] == number), None)
         if not order:
             return f"no order #{number}"
@@ -105,7 +126,7 @@ def claim(cwd, number: int, verb: str, proof: str, sid: str) -> str:
             order["status"] = verb
         else:
             order["claim"] = {"verb": verb, "proof": proof, "sid": sid, "at": time.time()}
-        h.write_json(path_of(cwd), book)
+        h.write_json(path_of(cwd, transcript), book)
     return f"order #{number}: {verb}" + (" noted, the proof is checked when the turn ends" if order["claim"] else "")
 
 
@@ -136,7 +157,7 @@ def evidence(transcript, after: float):
 
 def proven(order: dict, made: dict, data: dict) -> bool:
     proof = made["proof"]
-    rows = history.load(history.record_path(data.get("cwd")))
+    rows = history.load(history.record_path(data.get("cwd"), data.get("transcript_path")))
     if made["verb"] == "dropped":
         return any(r["kind"] in ("you", "answer") and r["at"] > order["at"] and proof in r["text"] for r in rows)
     if any(r["kind"] == "report" and r["at"] > order["at"] and proof in r["text"] for r in rows):
@@ -150,9 +171,10 @@ def check(data: dict) -> str:
     """Settle this session's claims. Returns the reason to refuse the turn end, or nothing."""
     sid, cwd = data.get("session_id"), data.get("cwd")
     sync(data)
+    transcript = data.get("transcript_path")
     refused, untouched = [], []
-    with locked(cwd):
-        book = read(cwd)
+    with locked(cwd, transcript):
+        book = read(cwd, transcript)
         for order in book["orders"]:
             made = order.get("claim")
             if order["status"] == "open" and made and made["sid"] == sid:
@@ -164,7 +186,7 @@ def check(data: dict) -> str:
             if order["status"] == "open" and order["sid"] == sid and not order["nagged"]:
                 order["nagged"] = True
                 untouched.append(one_line(order))
-        h.write_json(path_of(cwd), book)
+        h.write_json(path_of(cwd, transcript), book)
     if data.get("stop_hook_active") or not (refused or untouched):
         return ""
     reason = "harness orders: "
@@ -188,13 +210,14 @@ def wake(data: dict, sleep=time.sleep) -> str:
         return ""
 
     def waiting():
-        book = read(cwd)
-        typed = [o for o in book["orders"]]
-        if not typed or typed[-1]["sid"] != sid or ask.stopped(typed[-1]["text"]):
+        transcript = data.get("transcript_path")
+        rows = history.load(history.record_path(cwd, transcript))
+        typed = [r for r in rows if r.get("kind") == "you"]
+        if not typed or typed[-1]["sid"] != sid or ask.stopped(typed[-1]["text"]) or ask.quiet(typed[-1]["text"]):
             return []
         if ledger.Ctx(sid).session.get("sprint", {}).get("stood_down"):
             return []
-        return [o for o in typed if o["status"] == "open"]
+        return [o for o in read(cwd, transcript)["orders"] if o["status"] == "open"]
 
     if not waiting():
         return ""

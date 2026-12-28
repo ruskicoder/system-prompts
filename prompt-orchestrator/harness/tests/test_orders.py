@@ -47,15 +47,43 @@ class Orders(Gov):
         orders.sync(self.data())
 
     def status(self):
-        return [o["status"] for o in orders.read(str(self.repo))["orders"]]
+        return [o["status"] for o in self.book()["orders"]]
+
+    def book(self):
+        return orders.read(str(self.repo), self.transcript)
 
     def claim(self, number, verb, proof=""):
-        return orders.claim(str(self.repo), number, verb, proof, "s1")
+        return orders.claim(str(self.repo), number, verb, proof, "s1", self.transcript)
+
+    def test_requests_and_questions_are_orders(self):
+        for text in ("Check and fix", "Do the deep vetting.", "https://example.com/a/repo vet this repo.",
+                     "Certificate fail.", "why is the vault off?", "I want a durable harness",
+                     "The bigger problem is the orchestrator keeps forgetting."):
+            self.assertTrue(orders.is_order(text), text)
+
+    def test_complaints_and_stray_keys_are_no_orders(self):
+        for text in ("Dude, this session is so stupid.", "h5ertuybdsxa", "srt h", "Oh my god, you're so stupid.",
+                     "You rotated the wrong name, so I deleted your successor.", "Nuh-uh. Nuh-uh.",
+                     "No, this entire session is not useful."):
+            self.assertFalse(orders.is_order(text), text)
+        self.add(typed(self.now - 5, "Dude, this session is so stupid."))
+        orders.sync(self.data())
+        self.assertEqual(["open", "open"], self.status())
+
+    def test_a_change_of_folder_keeps_one_ledger(self):
+        moved = dict(self.data(), cwd=str(self.home))
+        orders.sync(moved)
+        self.assertEqual(["open", "open"], [o["status"] for o in orders.read(str(self.home), self.transcript)["orders"]])
+
+    def test_no_wake_after_the_user_says_nothing_must_wake_them(self):
+        self.add(typed(self.now - 5, "Make sure nothing wakes me tonight."))
+        orders.sync(self.data())
+        self.assertEqual("", orders.wake(self.data(), sleep=lambda _: None))
 
     def test_each_typed_message_is_one_open_order(self):
         orders.sync(self.data())
         self.assertEqual(["open", "open"], self.status())
-        self.assertIn("#1 open | Install the harness", orders.listing(orders.read(str(self.repo))))
+        self.assertIn("#1 open | Install the harness", orders.listing(self.book()))
 
     def test_done_counts_only_with_proof_from_a_tool_result(self):
         self.claim(1, "done", "installed 196 tests passed")
@@ -108,6 +136,18 @@ class Orders(Gov):
         self.add(typed(self.now - 5, "stop"))
         orders.sync(self.data())
         self.assertEqual("", orders.wake(self.data(), sleep=lambda _: None))
+
+
+    def test_a_turn_the_user_did_not_start_gets_no_dialog(self):
+        import ask
+        box = {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "mcp__ccd_turn__wrap_up", "input": {"ask": "Which colour?"}}]}}
+        beat = {"type": "user", "isMeta": True, "message": {"content": "PM heartbeat."}}
+        self.transcript.write_text("".join(json.dumps(r) + "\n" for r in (beat, box)))
+        self.assertEqual("", ask.stop_reason(self.data(), str(self.repo)))
+        mine = typed(self.now, "pick a colour")
+        self.transcript.write_text("".join(json.dumps(r) + "\n" for r in (mine, box)))
+        self.assertIn("harness ask", ask.stop_reason(self.data(), str(self.repo)))
 
 
 if __name__ == "__main__":
