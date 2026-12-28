@@ -74,29 +74,33 @@ class ModeTests(unittest.TestCase):
         self.assertEqual("Surplus", self.mode(10, 20, 0.5))      # pace -30
         self.assertEqual("Normal", self.mode(10, 50, 0.5))       # pace 0
         self.assertEqual("Normal", self.mode(10, 65, 0.5))       # ahead of pace throttles nothing
-        self.assertEqual("Conserve", self.mode(80, 50, 0.5))     # 5-hour at 75%+
-        self.assertEqual("Critical", self.mode(90, 50, 0.5))
-        self.assertEqual("Dormant", self.mode(95, 99, 0.5))
+        self.assertEqual("Conserve", self.mode(80, 50, 0.5))
+        self.assertEqual("Lean", self.mode(90, 50, 0.5))
+        self.assertEqual("Dormant", self.mode(95, 50, 0.5))
 
     def test_boundaries(self):
         self.assertEqual("Surplus", self.mode(0, 35, 0.5))       # pace exactly -15
         self.assertEqual("Normal", self.mode(0, 60, 0.5))        # pace exactly +10
-        self.assertEqual("Conserve", self.mode(75, 0, 0.5))
+        self.assertEqual("Normal", self.mode(79, 50, 0.5))
 
-    def weekly(self, profile, week):
+    def window_modes(self, profile, used):
+        """The mode for `used` in the weekly window and in the 5-hour window."""
         modes = h.load_profile(profile)["modes"]
-        return h.compute_mode(self.quota(10, week, week / 100), modes, now=1_000_000.0)["mode"]
+        return tuple(h.compute_mode(self.quota(*args), modes, now=1_000_000.0)["mode"]
+                     for args in ((10, used, used / 100), (used, 10, 0.1)))
 
-    def test_weekly_limit_on_max(self):
-        for week, want in ((80, "Normal"), (94, "Normal"), (95, "Lean"), (97, "Lean"), (98, "Dormant")):
-            with self.subTest(week=week):
-                self.assertEqual(want, self.weekly("claude-max", week))
+    def test_limits_on_max(self):
+        for used, want in ((80, "Normal"), (94, "Normal"), (95, "Lean"), (97, "Lean"), (98, "Dormant")):
+            with self.subTest(used=used):
+                weekly, five_hour = self.window_modes("claude-max", used)
+                self.assertEqual(want, five_hour)
+                self.assertEqual(want, weekly)
 
-    def test_weekly_limit_on_pro_plus_and_free(self):
+    def test_limits_on_pro_plus_and_free(self):
         for name in ("claude-pro", "codex-plus", "free"):
-            for week, want in ((79, "Normal"), (80, "Conserve"), (90, "Lean"), (95, "Dormant"), (98, "Dormant")):
-                with self.subTest(profile=name, week=week):
-                    self.assertEqual(want, self.weekly(name, week))
+            for used, want in ((79, "Normal"), (80, "Conserve"), (90, "Lean"), (95, "Dormant"), (98, "Dormant")):
+                with self.subTest(profile=name, used=used):
+                    self.assertEqual((want, want), self.window_modes(name, used))
 
     def test_stale_or_missing_is_normal(self):
         old = self.quota(95, 95, 0.5, now=1_000_000.0 - 3600)
@@ -145,7 +149,7 @@ class HookTests(TempHome):
         self.assertIn("Normal", start)
         self.assertEqual("", self.hook("mode_hook.py", {"session_id": "s2", "prompt": "fix the bug"}, "prompt"))
         h.write_quota("claude", {"five_hour": {"used": 95, "resets_at": now + 3600}}, "statusline")
-        self.assertIn("Critical", self.hook("mode_hook.py", {"session_id": "s2", "prompt": "next"}, "prompt"))
+        self.assertIn("Lean", self.hook("mode_hook.py", {"session_id": "s2", "prompt": "next"}, "prompt"))
 
     def test_fallback_profile_asks_for_autosetup(self):
         out = self.hook("mode_hook.py", {"session_id": "s3"}, "start")

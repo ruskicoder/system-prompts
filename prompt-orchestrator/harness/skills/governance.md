@@ -83,9 +83,10 @@ keep one idle successor ready.
 After a refused start with no waiting successor, the session asks its parent for one. Sessions without a
 parent keep working and start the successor on the next message from the user.
 
-## Weekly limit
+## Usage limits
 
-The harness tag or `get_usage` gives the weekly use. The thresholds per plan are in section 2 of the overlay.
+The harness tag or `get_usage` gives the 5-hour and weekly use. The higher of the two sets the mode, and the
+thresholds per plan are in section 2 of the overlay.
 
 **Lean.** Pick the builders and team leads whose threads can wait. Tell those sessions to finish the current
 step cleanly, write a handover file and end the turn. Keep the needed flow running with short messages and
@@ -96,7 +97,7 @@ lost. Then:
 
 1. Write your own handover with the state, the sleeping session ids and the resume order.
 2. Keep the sessions open, so a message can wake the sleeping sessions.
-3. Set one timer for the weekly reset time from the usage reading.
+3. Set one timer for the reset time of the window that reached the mark, from the usage reading.
 4. While you wait, keep checks light. Run tasks that need no AI work, such as CI runs, builds and compiles.
 5. At the reset, resume at full capacity. Wake the sessions with `SendMessage`, point the sessions at the
    handovers and create the repeating timers again.
