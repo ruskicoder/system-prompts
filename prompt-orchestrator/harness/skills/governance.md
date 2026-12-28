@@ -157,26 +157,26 @@ call. At the Dormant mark no session is woken. The words "stop" from the user pa
 
 ## Ledger and demands
 
-**Ledger.** The hooks copy the user's typed messages and dialog answers, the replies on turns the user started,
-recaps of other turns, session reports and state-changing calls into one file per project, whole. No model writes
-or shortens a row. A session of an orchestrator line (the title without its number) loads at most 100,000
-characters of the ledger at its start and after a compaction: open demands, one line per older turn, calls, then
-the newest conversation whole. The file says what is left out; `harnessctl.py ledger show N` returns the
-original. A session outside the line loads the open demands only.
+**Ledger.** The hooks copy the typed messages, dialog answers, replies on user turns, recaps of other turns,
+session reports and state-changing calls into one file per project, whole. The ledger is written by script only.
+An orchestrator line is the sessions that share a title once the number is removed. The line loads at most 100,000
+characters of the ledger at a session start and after a compaction. Open demands come first, then one line per
+older turn and call, then the newest conversation whole. The file names what is left out, and
+`harnessctl.py ledger show N` returns the original. Sessions outside the line load the open demands only.
 
-**Marks.** In projects with more than one working session, each typed message stays `unmarked` until the session
-marks it with exact words from the message: `harnessctl.py order mark demand|question|none "<words>"`. No keyword
-decides what a message is. The turn end asks for a missing mark at most 3 times. A question is answered when the
-turn ends. The stop hooks ask for no dialog on a turn the user did not start, and "nothing wakes me" from the
-user ends the order wakes.
+**Marks.** In projects with more than one working session, a typed message stays `unmarked` until the session
+runs `harnessctl.py order mark demand|question|none "<words>"` with exact words from the message. Keyword matching
+is not used. The turn end asks for a missing mark at most 3 times. Questions are answered when the turn ends.
+The stop hooks ask for no dialog on a turn the user did not start, and "nothing wakes me" from the user ends the
+order wakes.
 
 1. `done N --proof "<words>"` needs words from a tool result or a session report made after the message. The
    Stop hook looks for the words. The echo of the proof does not count.
 2. `dropped N --proof "<words>"` needs words the user typed later.
-3. The turn end is refused once for an untouched demand. Settled demands are not reopened or offered again.
-4. Without a sprint, the session the user typed to last is woken after 10 idle minutes, 3 times at most, while a
-   marked demand is open.
-5. A warning appears when typed messages of the session are missing from the ledger.
+3. The turn end is refused once for an untouched demand. Settled demands stay settled.
+4. Without a sprint, the last session the user typed to is woken after 10 idle minutes while a marked demand is
+   open, 3 times at most.
+5. The user sees a warning when typed messages of the session are missing from the ledger.
 
 ## Focus
 
