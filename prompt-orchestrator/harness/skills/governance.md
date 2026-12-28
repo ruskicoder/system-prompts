@@ -139,7 +139,9 @@ questions = "ignore/sprint-questions.md"
 While the deadline is ahead, the hooks do the following.
 
 1. Give the time and the time left with the user's messages, and at `wake_minutes` intervals during tool work.
-2. Refuse the end of a turn once while the task list has open steps.
+   Messages from other sessions get the time only, and get no line after the user said "stop".
+2. Refuse the end of a turn once while the task list has open steps. The desktop `wrap_up` call closes the
+   list, as in the app, unless the call says `blocked`.
 3. Wake an idle working session after `wake_minutes`. Spare sessions that used no tool are left alone.
 4. Refuse a question dialog, unless the user's last message holds "ask me".
 5. Skip the decision audit table. The log stays on disk.

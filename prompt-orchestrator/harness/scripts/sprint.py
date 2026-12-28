@@ -147,18 +147,32 @@ def on_tool(ctx: ledger.Ctx, data: dict, tool: str) -> tuple[str, str]:
 
 
 def on_prompt(sid: str, data: dict, prompt: str) -> str:
+    """The sprint order with the user's messages. A message from a session or a task changes nothing the
+    user set, and gets the time only."""
     cfg = settings(data.get("cwd"))
     if not cfg or not sid:
         return ""
     import ask
-    words = h.own_words(prompt).strip()
+    import rotation
+    typed, now = rotation.typed(prompt), time.time()
     with h.lock(sid):
         ctx = ledger.Ctx(sid)
         state = ctx.session.setdefault("sprint", {})
-        state.update(may_ask=bool(ASK_ME_RE.search(words)), paused=ask.stopped(words), clock_at=time.time(),
-                     token=0)
+        state["token"] = 0
+        if typed:
+            words = h.own_words(prompt).strip()
+            state.update(may_ask=bool(ASK_ME_RE.search(words)), paused=ask.stopped(words))
+        full = typed or not state.get("told")
+        due = full or now - state.get("clock_at", 0) >= cfg["wake_minutes"] * 60
+        speak = due and not state.get("paused")
+        if speak:
+            state.update(clock_at=now, told=True)
         ctx.save()
-    return (f"[harness sprint: {clock(cfg)}. End no turn while work you can do is left. {question_rule(cfg)}]")
+    if not speak:
+        return ""
+    if not full:
+        return f"[harness sprint: {clock(cfg, now)}.]"
+    return (f"[harness sprint: {clock(cfg, now)}. End no turn while work you can do is left. {question_rule(cfg)}]")
 
 
 def stop_reason(ctx: ledger.Ctx, data: dict) -> str:

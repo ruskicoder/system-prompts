@@ -69,10 +69,16 @@ def update_plan(record: dict, sid: str, given: dict) -> None:
 
 def record(scope: dict, sid: str, tool: str, given: dict) -> None:
     """Take the plan, task or started session out of one tool call."""
-    if not (tool in ("TodoWrite", "TaskCreate", "TaskUpdate") or tool.endswith(("__update_plan", "start_session"))):
+    wraps = tool.endswith("__wrap_up")
+    if not (tool in ("TodoWrite", "TaskCreate", "TaskUpdate") or wraps
+            or tool.endswith(("__update_plan", "start_session"))):
         return
     kept = scope.setdefault("focus", {})
-    if tool == "TodoWrite":
+    if wraps:  # the desktop app ticks off the whole list here, unless the work waits on the user
+        if not given.get("blocked"):
+            for item in kept.get("plan", []):
+                item["status"] = "completed"
+    elif tool == "TodoWrite":
         set_plan(kept, sid, [step(t) for t in given.get("todos") or []], False)
     elif tool == "TaskCreate":
         if kept.get("owner") != sid:  # task ids count per session
