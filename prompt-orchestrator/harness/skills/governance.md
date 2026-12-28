@@ -160,8 +160,10 @@ call. At the Dormant mark no session is woken. The words "stop" from the user pa
 **Record.** The hooks copy the user's typed messages, dialog answers, `wrap_up` recaps and session reports into
 one file per project. New sessions get the newest rows at their start. No model writes the record.
 
-**Orders.** In projects with more than one working session, typed messages stay open orders until a close
-with `harnessctl.py order`.
+**Orders.** In projects with more than one working session, typed requests stay open orders until a close
+with `harnessctl.py order`. Requests are questions, work verbs, wishes and faults. Complaints and stray keys
+open no order. The stop hooks ask for no dialog on a turn the user did not start, and "nothing wakes me" from
+the user ends the order wakes.
 
 1. `done N --proof "<words>"` needs words from a tool result or a session report made after the order. The
    Stop hook looks for the words. The echo of the proof does not count.

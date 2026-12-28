@@ -244,16 +244,18 @@ def cmd_sprint(args) -> int:
 
 
 def cmd_order(args) -> int:
+    import history
     import orders
     cwd = os.getcwd()
+    sid, _ = session_ctx(args)
+    transcript = history.transcript_of(sid)  # the ledger of the session's project, from any folder
     if args.order_cmd == "list":
-        print("\n".join(orders.one_line(o) for o in orders.read(cwd)["orders"][-60:]) or "no orders")
+        print("\n".join(orders.one_line(o) for o in orders.read(cwd, transcript)["orders"][-60:]) or "no orders")
         return 0
     if args.number is None:
         print(f"order {args.order_cmd} needs the order number", file=sys.stderr)
         return 2
-    sid, _ = session_ctx(args)
-    said = orders.claim(cwd, args.number, args.order_cmd, args.proof, sid)
+    said = orders.claim(cwd, args.number, args.order_cmd, args.proof, sid, transcript)
     print(said)
     return 0 if said.startswith(f"order #{args.number}: ") else 2
 
