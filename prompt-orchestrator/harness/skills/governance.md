@@ -164,7 +164,7 @@ one file per project. New sessions get the newest rows at their start. No model 
 with `harnessctl.py order`.
 
 1. `done N --proof "<words>"` needs words from a tool result or a session report made after the order. The
-   Stop hook looks for the words. An echo of the proof does not count.
+   Stop hook looks for the words. The echo of the proof does not count.
 2. `answered N` works for a message with a question mark, and `talk N` for a message of 8 words or fewer.
 3. `dropped N --proof "<words>"` needs words the user typed later.
 4. The turn end is refused once for an untouched order. Settled orders are not reopened or offered again.
