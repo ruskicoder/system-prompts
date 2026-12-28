@@ -62,11 +62,7 @@ Delegate when it saves tokens or improves quality; work yourself otherwise.
   audits, test triage, research), long isolated work (refactors), and fresh-context checks.
 - **Keep**: short sequential edits, decisions, anything needing the conversation's context, and
   user communication.
-- Batch related chores into one spawn. Each spawn costs a fresh context.
-- A managing session starts team leads and builders with the worker-tier model, so a lead-tier manager
-  does not hand its model down.
-- `[harness record]` blocks hold the user's own words from earlier sessions. Check the record before you
-  ask the user for anything or call an item open.
+- Batch related chores into one spawn. Start team leads on the worker-tier model. Check the `[harness record]` rows (the user's words) before you ask the user or call an item open.
 - Every delegation prompt states: goal, scope (paths), acceptance check, and the return limit.
   Agents return Result, Evidence, Open issues.
 - Cloud and remote workers, whose chat output can be lost, also write that report to a file on
