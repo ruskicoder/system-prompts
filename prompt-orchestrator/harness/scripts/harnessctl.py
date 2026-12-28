@@ -15,7 +15,8 @@
     harnessctl.py park --question TEXT [--action TEXT] [--session ID]
     harnessctl.py parked [--session ID]
     harnessctl.py risk --tool Bash --command CMD | --tool Write --file PATH [--cwd DIR]
-    harnessctl.py order list | done N --proof TEXT | answered N | talk N | dropped N --proof TEXT
+    harnessctl.py order list | mark demand|question|none WORDS | done N --proof TEXT | dropped N --proof TEXT
+    harnessctl.py ledger show N
 
 `set-profile` re-renders the installed Claude or Codex agents for the new profile, so agent
 model fields always match the active plan.
@@ -252,12 +253,29 @@ def cmd_order(args) -> int:
     if args.order_cmd == "list":
         print("\n".join(orders.one_line(o) for o in orders.read(cwd, transcript)["orders"][-60:]) or "no orders")
         return 0
-    if args.number is None:
+    if args.order_cmd == "mark":
+        if len(args.words) < 2 or args.words[0] not in orders.MARKS:
+            print('order mark needs a kind and the words: mark demand|question|none "words"', file=sys.stderr)
+            return 2
+        data = {"session_id": sid, "cwd": cwd, "transcript_path": transcript}
+        said = orders.mark(data, args.words[0], " ".join(args.words[1:]))
+        print(said)
+        return 0 if said.startswith("order #") else 2
+    if len(args.words) != 1 or not args.words[0].lstrip("#").isdigit():
         print(f"order {args.order_cmd} needs the order number", file=sys.stderr)
         return 2
-    said = orders.claim(cwd, args.number, args.order_cmd, args.proof, sid, transcript)
+    number = int(args.words[0].lstrip("#"))
+    said = orders.claim(cwd, number, args.order_cmd, args.proof, sid, transcript)
     print(said)
-    return 0 if said.startswith(f"order #{args.number}: ") else 2
+    return 0 if said.startswith(f"order #{number}: ") else 2
+
+
+def cmd_ledger(args) -> int:
+    import history
+    sid, _ = session_ctx(args)
+    text = history.show(os.getcwd(), history.transcript_of(sid), args.number)
+    print(text or f"no ledger row {args.number}")
+    return 0 if text else 2
 
 
 def cmd_risk(args) -> int:
@@ -339,10 +357,14 @@ def main(argv=None) -> int:
     p.add_argument("--titles", default="", help="regular expression for the session titles that must not idle")
     p.set_defaults(func=cmd_sprint)
     p = with_session(sub.add_parser("order", help="the user's orders of this project"))
-    p.add_argument("order_cmd", choices=("list", "done", "answered", "talk", "dropped"))
-    p.add_argument("number", type=int, nargs="?")
+    p.add_argument("order_cmd", choices=("list", "mark", "done", "dropped"))
+    p.add_argument("words", nargs="*", help="the order number, or for mark: the kind and words of the message")
     p.add_argument("--proof", default="", help="words copied from the evidence")
     p.set_defaults(func=cmd_order)
+    p = with_session(sub.add_parser("ledger", help="read one row of the orchestrator ledger"))
+    p.add_argument("ledger_cmd", choices=("show",))
+    p.add_argument("number", type=int)
+    p.set_defaults(func=cmd_ledger)
     p = sub.add_parser("risk", help="print the blast radius of one call")
     p.add_argument("--tool", default="Bash")
     p.add_argument("--command")

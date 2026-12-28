@@ -318,8 +318,8 @@ def install_claude(rec: Recorder, args) -> None:
             # Runs behind the session after each turn and wakes an idle one while a sprint runs.
             wake = (None, hook_cmd("sprint.py", "wake"), 3600, "sprint wake", {"asyncRewake": True})
             # One hook per part, because the app caps the context one hook may add.
-            give = [(None, hook_cmd("history.py", "give", str(part)), 60, f"record {part}") for part in range(1, 9)]
-            keep = (None, hook_cmd("history.py", "keep"), 60, "record keep")
+            give = [(None, hook_cmd("history.py", "give", str(part)), 60, f"ledger {part}") for part in range(1, 14)]
+            keep = (None, hook_cmd("history.py", "keep"), 60, "ledger keep")
             show = (None, hook_cmd("orders.py", "show"), 60, "orders")
             check = (None, hook_cmd("orders.py", "check"), 60, "order check")
             # Wakes the idle manager while orders are open and no sprint runs.

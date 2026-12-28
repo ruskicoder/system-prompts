@@ -40,8 +40,13 @@ def told(at, recap):
             "message": {"content": [{"type": "tool_use", "name": WRAP, "input": {"recap": recap}}]}}
 
 
-def reply(at):
-    return {"type": "assistant", "timestamp": iso(at), "message": {"content": [{"type": "text", "text": "ok"}]}}
+def reply(at, text="ok"):
+    return {"type": "assistant", "timestamp": iso(at), "message": {"content": [{"type": "text", "text": text}]}}
+
+
+def called(at, name, **given):
+    return {"type": "assistant", "timestamp": iso(at),
+            "message": {"content": [{"type": "tool_use", "name": name, "input": given}]}}
 
 
 class History(Gov):
@@ -56,7 +61,7 @@ class History(Gov):
         return {"session_id": sid, "cwd": str(self.repo), "transcript_path": str(path), "hook_event_name": event, **more}
 
     def shown(self, sid, path, event="SessionStart", **more):
-        return "".join(history.give(self.data(sid, path, event, **more), part) + "\n" for part in range(1, 9))
+        return "".join(history.give(self.data(sid, path, event, **more), part) + "\n" for part in range(1, history.PARTS + 1))
 
     def old_manager(self):
         now = time.time()
@@ -111,8 +116,73 @@ class History(Gov):
         self.session("o28", "orchestrator 28", typed(now - 1000, "Never install release 3 today."), *rows)
         text = self.shown("o29", self.session("o29", "orchestrator 29"))
         self.assertIn("Never install release 3 today.", text)
-        for part in range(1, 9):
+        for part in range(1, history.PARTS + 1):
             self.assertLess(len(history.give(self.data("o29", self.transcript, "SessionStart"), part)), 10_000)
+
+    def team(self):
+        now = time.time()
+        long = "drill " * 700 + "END-OF-MESSAGE"
+        lead = self.session("d2", "Team lead D2", report(now - 800, "brief"), typed(now - 700, "Lead, check the fan."))
+        boss = self.session("o28", "orchestrator 28", typed(now - 600, long), reply(now - 595, "Let me look at the vault."),
+                            called(now - 594, "Bash", command="cat vault"), reply(now - 590, "The vault is off. " + "The reason follows. " * 20),
+                            called(now - 580, "Bash", command="git commit -m vault"),
+                            called(now - 570, "mcp__ccd_session__start_session", title="Team lead D3"),
+                            report(now - 500, "D3: done"), reply(now - 490, "automatic turn text"),
+                            told(now - 480, "Lead D3 finished."))
+        history.keep(self.data("d2", lead, "Stop"))
+        return boss
+
+    def test_the_ledger_holds_whole_words_replies_and_calls(self):
+        self.team()
+        text = self.shown("o29", self.session("o29", "orchestrator 29"))
+        for part in ("END-OF-MESSAGE", "The vault is off.", "ran git commit -m vault", "Lead D3 finished.",
+                     "Lead, check the fan.", "Open demands"):
+            self.assertIn(part, text)
+        self.assertNotIn("automatic turn text", text)
+        self.assertNotIn("Let me look at the vault.", text)
+
+    def test_a_session_outside_the_line_gets_the_demands_only(self):
+        self.team()
+        text = self.shown("d4", self.session("d4", "Team lead D4"))
+        self.assertIn("Open demands", text)
+        self.assertNotIn("The vault is off.", text)
+
+    def test_what_does_not_fit_is_named_and_can_be_read(self):
+        now = time.time()
+        rows = [typed(now - 3000 + i * 10, f"note {i} " + "word " * 1200) for i in range(40)]
+        self.session("o28", "orchestrator 28", report(now - 4000, "D2: ready"), *rows)
+        path = self.session("o29", "orchestrator 29")
+        text = self.shown("o29", path)
+        self.assertIn("Not loaded whole:", text)
+        self.assertIn("note 39", text)
+        self.assertLess(len(text), history.LIMIT + 12_000)
+        number = next(r["n"] for r in history.load(history.record_path(str(self.repo), path))
+                      if r["text"].startswith("note 0 "))
+        self.assertIn("--- original ---", history.show(str(self.repo), path, number))
+
+    def test_the_parts_of_one_event_come_from_one_text(self):
+        self.old_manager()
+        path = self.session("o29", "orchestrator 29")
+        first = history.compose(self.data("o29", path, "SessionStart"))
+        self.session("o28", "orchestrator 28", typed(time.time(), "late words"))
+        self.assertEqual(first, history.compose(self.data("o29", path, "SessionStart")))
+
+    def test_a_gap_in_the_ledger_is_reported(self):
+        old = self.old_manager()
+        history.keep(self.data("o28", old, "Stop"))
+        self.assertEqual("", history.audit(self.data("o28", old, "Stop")))
+        history.record_path(str(self.repo), old).write_text("")
+        self.assertIn("missing from the ledger", history.audit(self.data("o28", old, "Stop")))
+
+    def test_old_record_rows_come_over_once(self):
+        now = time.time()
+        path = self.session("o28", "orchestrator 28", report(now - 50, "D2: ready"))
+        old = history.beside(str(self.repo), path, ".jsonl")
+        old.parent.mkdir(parents=True, exist_ok=True)
+        old.write_text(json.dumps({"at": now - 900000, "kind": "you", "sid": "gone", "title": "orchestrator 9",
+                                   "text": "From the old record."}) + "\n")
+        self.assertIn("From the old record.", self.shown("o29", self.session("o29", "orchestrator 29")))
+        self.assertEqual(1, history.record_path(str(self.repo), path).read_text().count("From the old record."))
 
     def test_keys_are_removed(self):
         fake = "sk" + "-" + "a1" * 15  # built here, so the secret scan sees no key in the file
