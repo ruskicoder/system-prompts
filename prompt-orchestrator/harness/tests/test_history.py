@@ -87,18 +87,17 @@ class History(Gov):
         self.assertIn("Vault is switched on.", text)
         self.assertNotIn("The drill sheet", text)
 
-    def test_the_prompt_is_kept_at_once_and_only_once(self):
-        path = self.session("o28", "orchestrator 28")
-        history.keep(self.data("o28", path, "UserPromptSubmit", prompt="Install it in five minutes."))
-        self.session("o28", "orchestrator 28", typed(time.time(), "Install it in five minutes."))
+    def test_a_row_is_recorded_once(self):
+        path = self.session("o28", "orchestrator 28", typed(time.time(), "Install it in five minutes."))
+        history.keep(self.data("o28", path, "Stop"))
         history.keep(self.data("o28", path, "Stop"))
         rows = history.load(history.record_path(str(self.repo)))
         self.assertEqual(["Install it in five minutes."], [r["text"] for r in rows])
 
-    def test_a_session_message_prompt_is_not_recorded_as_the_user(self):
-        path = self.session("o28", "orchestrator 28")
-        history.keep(self.data("o28", path, "UserPromptSubmit",
-                               prompt='<cross-session-message from="x">install it</cross-session-message>'))
+    def test_a_timer_prompt_is_not_recorded_as_the_user(self):
+        beat = {"type": "user", "timestamp": iso(time.time()), "message": {"content": "Orchestrator heartbeat."}}
+        path = self.session("o28", "orchestrator 28", beat)
+        history.keep(self.data("o28", path, "UserPromptSubmit", prompt="Orchestrator heartbeat."))
         self.assertEqual([], history.load(history.record_path(str(self.repo))))
 
     def test_a_project_with_one_session_gets_nothing(self):

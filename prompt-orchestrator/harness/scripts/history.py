@@ -202,12 +202,7 @@ def keep(data: dict, now: float | None = None):
             elif new:
                 offsets[f"title:{name}"] = new[0]["title"]
             rows += new
-        prompt = str(data.get("prompt") or "")
-        if prompt and rotation.typed(prompt):
-            # kept at once: a deleted session takes its transcript with it
-            made = row("you", prompt, now or time.time(), sid, offsets.get(f"title:{transcript}", ""))
-            if made:
-                rows.append(made)
+        # Rows come from the transcript only: there the app marks typed words, and a timer prompt has no mark.
         add(path, rows)
         if path.exists():
             h.write_json(path.with_suffix(".offsets"), offsets)
