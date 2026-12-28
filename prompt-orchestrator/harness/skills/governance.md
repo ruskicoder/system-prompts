@@ -38,11 +38,11 @@ the user's own words confirms a contract, and after a rejection or a wide scope 
 
 No hook refuses a question. Ask as often as the work needs.
 
-**Who answers.** Builders and team leads that another session started open no dialog. Send the question to that
-session with `SendMessage`, then continue the work that does not depend on the answer. The orchestrator
-answers the questions it can settle from the standing orders, the records and the code. In its next report to
-the user, the orchestrator announces the question and the answer it gave. Questions that need the user go to
-the user. <!-- prose-allow -->
+**Who answers.** Builders and team leads that another session started open no dialog. Those builders and leads
+send the question to the parent session with `SendMessage`, then continue the work that does not depend on the
+answer. The orchestrator answers the questions that the standing orders, the records and the code can settle.
+In the next report to the user, the orchestrator announces the question and the given answer. Questions that
+need the user go to the user. <!-- prose-allow -->
 
 **How the user is asked** depends on the state of the user.
 
