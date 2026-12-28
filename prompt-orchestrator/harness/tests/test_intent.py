@@ -290,10 +290,10 @@ class InstallTests(Gov):
         hooks = json.loads((claude / "settings.json").read_text())["hooks"]
         commands = {event: [x["command"].split("/")[-1].split()[0].strip('"') for g in groups for x in g["hooks"]]
                     for event, groups in hooks.items()}
-        self.assertEqual(["mine", "verify_gate.py", "audit_gate.py", "orders.py", "history.py", "sprint.py",
-                          "orders.py"], commands["Stop"])
+        self.assertEqual(["mine", "verify_gate.py", "audit_gate.py", "orders.py", "book.py", "history.py",
+                          "sprint.py", "orders.py"], commands["Stop"])
         self.assertTrue(hooks["Stop"][-1]["hooks"][0]["asyncRewake"])
-        self.assertEqual(["fable_gate.py", "gate.py"], commands["PreToolUse"])
+        self.assertEqual(["fable_gate.py", "gate.py", "book.py"], commands["PreToolUse"])
         self.assertEqual(["verify_gate.py", "audit_gate.py"], commands["SubagentStop"])
         self.assertNotIn("matcher", hooks["PreToolUse"][1])
         self.assertTrue((ih.data_home() / "agents" / "intent-clarifier.md").exists())

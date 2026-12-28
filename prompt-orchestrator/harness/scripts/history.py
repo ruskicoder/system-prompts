@@ -1,11 +1,9 @@
-"""Orchestrator ledger: what the user typed and answered, what the orchestrator replied and what was done.
+"""Project record: what the user typed and answered, what the orchestrator replied and what was done.
 
 The hooks copy the rows from the transcripts into one file per project, word for word. No model writes or
-shortens a row. A session of an orchestrator line loads the ledger at its start, open demands first, and
-then the rows other sessions added. A line is the sessions whose titles match without the number.
+shortens a row. `book.py` turns the rows into the linked ledger files of the project.
 
     history.py keep            Stop hook: copy the new rows of this session
-    history.py give <part>     SessionStart and UserPromptSubmit hook: part 1 to PARTS of the ledger
 """
 from __future__ import annotations
 
@@ -21,10 +19,6 @@ import time
 import harness_lib as h
 import rotation
 
-PARTS, PART_CHARS = 13, 9000  # Claude Code caps one hook's context at 10,000 characters
-LIMIT = 100_000  # characters of one delivery, about 25k tokens
-SIDE = LIMIT // 10  # one-line older turns get one SIDE, actions and reports another
-LINE = 160
 NARRATION = 240  # shorter text before a working call announces the call and is no reply
 YOUNG = 3  # a session with this few replies and no delivery yet gets the whole ledger
 BACKFILL_DAYS = 4
@@ -33,19 +27,12 @@ PASTE = re.compile(r"(<pasted_content[^>]*>)(.{200}).*?(</pasted_content[^>]*>)"
 KEEP = {"you": None, "answer": None, "reply": None, "told": 500, "report": 220, "act": 200}  # None: whole
 LABEL = {"you": "USER typed to", "answer": "USER answered", "reply": "reply of", "told": "recap of",
          "report": "report to", "act": "called by"}
-SPOKEN = ("you", "answer", "reply")  # whole; a recap takes one line, like a call
 SHOWN = ("__wrap_up", "AskUserQuestion")  # calls the text before them speaks to the user
 SECRET = re.compile(r"(?:sk|ghp|gho|github_pat|xox[abp])[-_][A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}"
                     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S)
 NOISE = re.compile(r"<system-reminder[^>]*>.*?</system-reminder[^>]*>", re.S)
 GIT_ACT = re.compile(r"\bgit (?:-C \S+ )?(?:commit|push|merge|tag)\b|\bgh pr (?:create|merge|close)\b")
 TITLE_MARKS = (b'"custom-title"', b'"agent-name"')
-HEAD = ("[harness ledger: written by the hooks from the transcripts of this project. Read the ledger before you ask "
-        "the user for anything or call an item open. The USER rows are the user's words; what the user said is done, "
-        "refused or decided stays so. Reply and recap rows are earlier claims: check a claim before you rely on the "
-        "claim. Called rows show a call was made, not that the call worked. Full text of row N: "
-        "`{ctl} ledger show N`. File: {path}]")
-
 
 # ---------------------------------------------------------------- where
 
@@ -386,26 +373,7 @@ def audit(data: dict, since: float = 0.0) -> str:
             f"missing from the ledger {record_path(data.get('cwd'), transcript)}. Tell the user.")
 
 
-# ---------------------------------------------------------------- giving back
-
-def replies(transcript) -> int:
-    try:
-        lines, _ = rotation.tail_lines(transcript, 2 * 1024 * 1024)
-    except (OSError, TypeError):
-        return 0
-    return sum(1 for e in rotation.entries(lines) if e.get("type") == "assistant" and not e.get("isSidechain"))
-
-
-def last_reply(transcript) -> float:
-    try:
-        lines, _ = rotation.tail_lines(transcript, 2 * 1024 * 1024)
-    except (OSError, TypeError):
-        return 0.0
-    for entry in rotation.entries(lines):
-        if entry.get("type") == "assistant" and not entry.get("isSidechain"):
-            return stamp(entry.get("timestamp"))
-    return 0.0
-
+# ---------------------------------------------------------------- reading back
 
 def when(at: float) -> str:
     return dt.datetime.fromtimestamp(at).strftime("%d/%m %H:%M")
@@ -414,120 +382,6 @@ def when(at: float) -> str:
 def line(made: dict) -> str:
     return (f"[{made.get('n', '?')}] {when(made['at'])} | {LABEL[made['kind']]} "
             f"{made['title'] or made['sid'][:8]} | {made['text']}")
-
-
-def short(made: dict) -> str:
-    text = line(made)
-    return text if len(text) <= LINE else text[:LINE] + "..."
-
-
-def newest(rows: list[dict], room: int, form) -> tuple[list, list]:
-    """(picked, left): the newest rows that fit in `room`, oldest first, and the rows that do not."""
-    used, picked, left = 0, [], []
-    for made in sorted(rows, key=lambda r: (r["at"], r.get("n", 0)), reverse=True):
-        text = form(made)
-        if used + len(text) + 1 <= room:
-            used += len(text) + 1
-            picked.append((made, text))
-        else:
-            left.append(made)
-    return picked[::-1], left[::-1]
-
-
-def demands(book: dict, room: int) -> list[str]:
-    """Every open demand, whole while they fit, else one line each. No demand drops out."""
-    waiting = [o for o in book.get("orders", []) if o["status"] in ("open", "unmarked")]
-    lines = []
-    for o in waiting:
-        text = f"#{o['id']} {o['status']} | {when(o['at'])} | {o['text']}"
-        # an unmarked entry is the whole message, which the conversation holds too
-        lines.append(text if o["status"] == "open" or len(text) <= LINE else text[:LINE] + "...")
-    if sum(map(len, lines)) > room:
-        lines = [text if len(text) <= LINE else text[:LINE] + "..." for text in lines]
-    if not lines:
-        return ["Open demands: none."]
-    return [f"Open demands ({len(lines)}). An unmarked one still needs its mark:", *lines]
-
-
-def render(rows: list[dict], book: dict, title: str, path, after: int = 0) -> str:
-    """The ledger as one text of at most LIMIT characters, plus the open demands that do not fit in it.
-    `after` leaves out the rows the session already holds."""
-    head = [HEAD.format(ctl=h.ctl(), path=path), *demands(book, LIMIT // 2)]
-    lines = managers(rows)
-    mine = line_of(title)
-    if mine and lines and mine not in lines:  # a team lead: the demands and the way to the rest
-        return "\n".join(head)
-    spoken_rows = [r for r in rows if r.get("n", 0) > after and r["kind"] in SPOKEN
-                   and (r["kind"] in ("you", "answer") or not lines or line_of(r["title"]) in lines)]
-    other = [r for r in rows if r.get("n", 0) > after and (r["kind"] in ("act", "report")
-             or r["kind"] == "told" and (not lines or line_of(r["title"]) in lines))]
-    room = max(0, LIMIT - sum(len(x) + 1 for x in head) - 2 * SIDE - 1000)
-    full, left = newest(spoken_rows, room, line)
-    older, gone = newest(left, SIDE, short)
-    acts, _ = newest(other, SIDE, short)
-    out = list(head)
-    if older:
-        out += ["Older turns, one line each:", *(text for _, text in older)]
-    if acts:
-        out += ["Calls, recaps of automatic turns and session reports, one line each:", *(text for _, text in acts)]
-    if full:
-        out += ["Conversation, whole, oldest first:", *(text for _, text in full)]
-    if left:
-        numbers = [r.get("n", 0) for r in left]
-        out.append(f"Not loaded whole: {len(left)} rows numbered {min(numbers)} to {max(numbers)}, "
-                   f"{when(left[0]['at'])} to {when(left[-1]['at'])}, {len(gone)} of them not even as one line. "
-                   f"Read one with `{h.ctl()} ledger show <number>`.")
-    return "\n".join(out)
-
-
-def parts(text: str) -> list[str]:
-    out = []
-    while text:
-        cut = len(text)
-        if cut > PART_CHARS:
-            cut = text.rfind("\n", PART_CHARS - 1000, PART_CHARS)
-            cut = PART_CHARS if cut < 0 else cut
-        out.append(text[:cut])
-        text = text[cut:].lstrip("\n")
-    return out[:PARTS]
-
-
-def compose(data: dict) -> list[str]:
-    """The parts for one hook event. The `give` hooks run side by side, so the first one writes them down."""
-    import orders
-    path = keep(data)
-    sid, transcript = str(data.get("session_id")), data.get("transcript_path")
-    event = data.get("hook_event_name")
-    cache = path.with_name(f"{path.stem}.{h.safe_name(sid)}.give.json")
-    with h.lock(f"give-{h.safe_name(sid)}", timeout=30.0, stale=90.0):
-        held = h.read_json(cache, {}) or {}
-        if held.get("event") == event and time.time() - held.get("at", 0) < 20:
-            return held.get("chunks", [])
-        rows = load(path)
-        chunks, seen = [], held.get("seen")
-        if any(r.get("kind") == "report" for r in rows):  # one session works alone: nothing to share
-            title = title_of(transcript, sid)
-            book = orders.sync(data)
-            if event != "UserPromptSubmit" or (seen is None and replies(transcript) <= YOUNG):
-                chunks = parts(render(rows, book, title, path))
-            else:
-                since = last_reply(transcript)
-                new = [r for r in rows if r.get("sid") != sid and r["kind"] in (*SPOKEN, "told")
-                       and (r.get("n", 0) > seen if seen is not None else r["at"] > since)]
-                if new:
-                    text = render(new, book, title, path) if len("\n".join(map(line, new))) > PART_CHARS else \
-                        "\n".join(["[harness ledger: new rows from other sessions]", *map(line, new)])
-                    chunks = parts(text)
-            seen = max((r.get("n", 0) for r in rows), default=0)
-        h.write_json(cache, {"at": time.time(), "event": event, "chunks": chunks, "seen": seen})
-    return chunks
-
-
-def give(data: dict, part: int) -> str:
-    chunks = compose(data)
-    if part > len(chunks):
-        return ""
-    return chunks[part - 1] if part == 1 else f"[harness ledger, part {part}]\n{chunks[part - 1]}"
 
 
 def show(cwd, transcript, number: int) -> str:
@@ -550,18 +404,11 @@ def show(cwd, transcript, number: int) -> str:
 
 
 def main() -> int:
-    action = sys.argv[1] if len(sys.argv) > 1 else ""
-    if h.gates_off() or action not in ("keep", "give"):
+    if h.gates_off() or sys.argv[1:2] != ["keep"]:
         return 0
     data = h.read_stdin_json()
-    if data.get("agent_id"):
-        return 0
-    if action == "keep":
+    if not data.get("agent_id"):
         keep(data)
-        return 0
-    text = give(data, int(sys.argv[2]) if len(sys.argv) > 2 else 1)
-    if text:
-        print(text)
     return 0
 
 

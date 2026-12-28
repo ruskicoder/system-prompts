@@ -157,12 +157,16 @@ call. At the Dormant mark no session is woken. The words "stop" from the user pa
 
 ## Ledger and demands
 
-**Ledger.** The hooks copy the typed messages, dialog answers, replies on user turns, recaps of other turns,
-session reports and state-changing calls into one file per project, whole. The ledger is written by script only.
-Sessions whose titles match without the number form one orchestrator line. The line loads at most 100,000
-characters of the ledger at a session start and after a compaction. Open demands come first, then one line per
-older turn and call, then the newest conversation whole. The file names what is left out, and
-`harnessctl.py ledger show N` returns the original. Sessions outside the line load the open demands only.
+**Ledger.** In projects with more than one working session, the hooks keep `ignore/ledger/` in the project.
+`LEDGER.md` holds the capsule, the user's rules word for word, open demands, threads, problems, decisions and the
+next move. `turns/DATE.md` holds the full conversation of a day, and every ledger item links to a line there, to a
+file line, to a commit or to a pull request. A session of an orchestrator line reads the whole `LEDGER.md` before
+any other tool, again after a compaction. <!-- prose-allow -->
+
+**Adding lines.** `harnessctl.py ledger add summary|rule|thread|problem|decision|next "<line>"` with `--quote`,
+`--evidence`, `--why`, `--status` and `--replaces`. The script refuses a quote the user did not type and evidence
+that does not resolve. The turn end is refused at most 3 times when a dialog answer, commit or pull request has no
+line. The layout follows the `recall` and `show-me-your-work` skills of `cursor/plugins` (MIT, Lauren Tan).
 
 **Marks.** In projects with more than one working session, a typed message stays `unmarked` until the session
 runs `harnessctl.py order mark demand|question|none "<words>"` with exact words from the message. Keyword matching

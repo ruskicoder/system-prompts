@@ -16,7 +16,7 @@
     harnessctl.py parked [--session ID]
     harnessctl.py risk --tool Bash --command CMD | --tool Write --file PATH [--cwd DIR]
     harnessctl.py order list | mark demand|question|none WORDS | done N --proof TEXT | dropped N --proof TEXT
-    harnessctl.py ledger show N
+    harnessctl.py ledger add KIND LINE [--quote W] [--evidence REF] [--status S] | show N | path
 
 `set-profile` re-renders the installed Claude or Codex agents for the new profile, so agent
 model fields always match the active plan.
@@ -271,11 +271,24 @@ def cmd_order(args) -> int:
 
 
 def cmd_ledger(args) -> int:
+    import book
     import history
     sid, _ = session_ctx(args)
-    text = history.show(os.getcwd(), history.transcript_of(sid), args.number)
-    print(text or f"no ledger row {args.number}")
-    return 0 if text else 2
+    data = {"session_id": sid, "cwd": os.getcwd(), "transcript_path": history.transcript_of(sid)}
+    if args.ledger_cmd == "show":
+        text = history.show(data["cwd"], data["transcript_path"], int(args.words[0])) if args.words else ""
+        print(text or "no such ledger row")
+        return 0 if text else 2
+    if args.ledger_cmd == "path":
+        print(book.render(data))
+        return 0
+    if len(args.words) < 1:
+        print('ledger add needs a kind and a line: ledger add decision "<line>" --quote "<words>"', file=sys.stderr)
+        return 2
+    said = book.add_item(data, args.words[0], " ".join(args.words[1:]), args.quote, args.why, args.evidence,
+                         args.status, args.replaces)
+    print(f"ledger: added {said}" if said[:2] in [f"{k}-" for k in book.KINDS.values()] else f"ledger: {said}")
+    return 0 if said[:2] in [f"{k}-" for k in book.KINDS.values()] else 2
 
 
 def cmd_risk(args) -> int:
@@ -361,9 +374,14 @@ def main(argv=None) -> int:
     p.add_argument("words", nargs="*", help="the order number, or for mark: the kind and words of the message")
     p.add_argument("--proof", default="", help="words copied from the evidence")
     p.set_defaults(func=cmd_order)
-    p = with_session(sub.add_parser("ledger", help="read one row of the orchestrator ledger"))
-    p.add_argument("ledger_cmd", choices=("show",))
-    p.add_argument("number", type=int)
+    p = with_session(sub.add_parser("ledger", help="the linked ledger of this project"))
+    p.add_argument("ledger_cmd", choices=("add", "show", "path"))
+    p.add_argument("words", nargs="*", help="add: the kind and the line; show: the row number")
+    p.add_argument("--quote", default="", help="words the user typed or answered")
+    p.add_argument("--why", default="")
+    p.add_argument("--evidence", action="append", default=[], help="path[:line], commit or #PR")
+    p.add_argument("--status", default="", help="for a thread: merged #N, open PR #N, in flight <branch>, ...")
+    p.add_argument("--replaces", default="", help="the item number this one replaces")
     p.set_defaults(func=cmd_ledger)
     p = sub.add_parser("risk", help="print the blast radius of one call")
     p.add_argument("--tool", default="Bash")
