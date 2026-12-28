@@ -51,7 +51,7 @@ def clarifier_problem(ctx, profile: dict, cwd) -> str:
     if mode["stale"]:
         return "the quota reading is stale"
     used = (quota.get("fable") or {}).get("used", mode["weekly"])
-    if used is None or used >= profile["modes"]["fable_warn"] or mode["mode"] in ("Conserve", "Critical", "Lean", "Dormant"):
+    if used is None or used >= profile["modes"]["fable_warn"] or mode["mode"] in ("Conserve", "Lean", "Dormant"):
         return "the quota is too tight"
     if afk.get("clarify_runs", 0) >= cfg["clarify_max_runs"]:
         return f"the limit of {cfg['clarify_max_runs']} clarifier runs for this AFK window is used up"

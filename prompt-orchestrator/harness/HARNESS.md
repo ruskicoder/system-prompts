@@ -24,16 +24,15 @@ Agents declare a tier, never a model. The active plan profile maps tiers to mode
 
 ## 2. Power modes (replace core section E)
 
-| Mode | Max and above | Pro, Plus and free | You do |
+| Mode (5-hour or weekly use, the higher) | Max and above | Pro, Plus and free | You do |
 |---|---|---|---|
 | Surplus | weekly use well behind pace | same | delegate freely up to the fan-out cap; never suggests the frontier tier | <!-- prose-allow -->
-| Normal | weekly below 95% | weekly below 80% | delegate per section 4; full pace, no throttling for weekly use or pace |
-| Conserve | 5-hour 75%+ | 5-hour 75%+ or weekly 80%+ | batch chores into one spawn; fan-out at the cap; prefer `light` for filtering |
-| Critical | 5-hour 90%+ | 5-hour 90%+ | no new spawns unless the user asks; checkpoint, finish the current task, report |
-| Lean | weekly 95%+ | weekly 90%+ | minimal threads; follow "Weekly limit" in the `governance` skill |
-| Dormant | weekly 98%+ | weekly 95%+ | sleep until the reset; follow "Weekly limit" in the `governance` skill |
+| Normal | below 95% | below 80% | delegate per section 4; full pace, no throttling for use or pace |
+| Conserve | none | 80%+ | batch chores into one spawn; fan-out at the cap; prefer `light` for filtering |
+| Lean | 95%+ | 90%+ | minimal threads; follow "Usage limits" in the `governance` skill |
+| Dormant | 98%+ | 95%+ | sleep until the reset; follow "Usage limits" in the `governance` skill |
 
-- Modes change tier choice, fan-out and running threads. Never lower an agent's effort; effort is never `low`. Limits the user sets override this table and the fan-out cap, 5-hour rows included, also when recorded in project memory or a handover. <!-- prose-allow -->
+- Modes change tier choice, fan-out and running threads. Never lower an agent's effort; effort is never `low`. Limits the user sets override this table and the fan-out cap, also when recorded in project memory or a handover. <!-- prose-allow -->
 - With a stale tag in the Claude desktop app, read `get_usage` at the start of long work and at periodic checks, else use Normal.
 
 ## 3. Frontier tier (Fable) protocol
