@@ -57,17 +57,31 @@ rewrites or checks a rotation. Run the handover without asking.
    - The running sessions with their ids and the open items.
    - The timers to create again.
    - What worked, what failed and the work method.
-2. Call `start_session` with `initiation` `user_asked`, a fresh context, `use_worktree` false and the next
-   name, so "Orchestrator 16" follows "Orchestrator 15". The brief names the new session, tells the new
-   session to read the handover file first, and gives your session id.
+2. Get the successor. With a waiting successor, send the successor the handover path and your session id
+   with `SendMessage`. Without a waiting successor, call `start_session` with `initiation` `user_asked`, a fresh
+   context, `use_worktree` false and the next name, so "Orchestrator 16" follows "Orchestrator 15". The brief
+   names the new session, tells the new session to read the handover file first, and gives your session id.
 3. Call `detach_session` with the new session id, and delete your own timers.
 4. Keep the old chat.
 
-The successor reads the handover file, adds a "Taken" line to the file, sends the predecessor one message
-and creates the timers.
+On takeover, the successor reads the handover file, adds a "Taken" line to the file, sends the predecessor
+one message and creates the timers.
 
-When a message or an automated event started the turn, the app refuses `user_asked`. Then keep working and
-start the successor on the next message from the user.
+## Waiting successor
+
+On turns the user typed, the app starts new sessions. Turns from session messages, finish notes, timers and
+hooks are refused, and `SendMessage` works on those turns. Sessions that work with other sessions therefore
+keep one idle successor ready.
+
+1. On a typed turn, call `start_session` with `initiation` `user_asked`, a fresh context and `use_worktree`
+   false. The title is the next name under the project's naming convention.
+2. In the brief, tell the successor to reply ready, end the turn and take over when the handover message
+   arrives.
+3. Call `detach_session` on the successor and write its id in your notes.
+4. At rotation, send the successor the handover.
+
+After a refused start with no waiting successor, the session asks its parent for one. Sessions without a
+parent keep working and start the successor on the next message from the user.
 
 ## AFK
 

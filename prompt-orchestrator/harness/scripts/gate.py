@@ -216,6 +216,7 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict | None:
     if not data.get("agent_id"):
         ctx.session["cwd"] = data.get("cwd")
         ctx.session["transcript"] = data.get("transcript_path")
+        rotation.seen_tool(ctx, tool, tool_input)
         if rotation.enabled(ctx, data.get("cwd")):
             context = rotation.notice(ctx, data, h.table("rotation", data.get("cwd")), "tool")
     found = risk_gate(ctx, data, tool, tool_input)

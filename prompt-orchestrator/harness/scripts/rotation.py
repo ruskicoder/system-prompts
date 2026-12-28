@@ -15,17 +15,28 @@ import ledger
 CEILING_PCT = 75
 HAIKU_WINDOW, DEFAULT_WINDOW = 200_000, 1_000_000  # assumed when no hook, cache or budget names one
 REPEAT_STEP = 5  # percentage points between two notices past the rotation point
+STANDBY_PCT = 30  # from here a coordinating session is told to keep an idle successor ready
 TAIL_SIZES = (512 * 1024, 4 * 1024 * 1024, 16 * 1024 * 1024)
 HOW = ("Rotate now, without asking. Hand over the way an orchestrator does by hand. First, write a handover file in "
        "your shared notes folder, or in the ignored folder of the project. Put in the file the user's state, the "
        "standing orders and permissions, the live state, the current plan, the work queue, the running sessions "
        "with their ids, the open items, the timers to create again, what worked, what failed and the work method. "
-       "Second, call mcp__ccd_session__start_session with initiation \"user_asked\", context \"fresh\", "
-       "use_worktree false and the next name (\"Orchestrator 16\" follows \"Orchestrator 15\"). The brief names "
-       "the new session, tells the new session to read the handover file first, and gives your session id. Third, "
-       "call detach_session with the new session id, and delete your own timers. Keep this chat. If the app "
-       "refuses the start because no user message started this turn, keep working and start the successor on the "
-       "next message from the user. If you already started the successor, ignore this notice.")
+       "Second, get the successor. If an idle successor of yours is waiting, send the successor the handover path and "
+       "your session id with SendMessage, which works on every kind of turn. Without a waiting successor, "
+       "call mcp__ccd_session__start_session with initiation \"user_asked\", context \"fresh\", use_worktree false "
+       "and the next name (\"Orchestrator 16\" follows \"Orchestrator 15\"). The brief names the new session, "
+       "tells the new session to read the handover file first, and gives your session id. Third, call "
+       "detach_session with the new session id, and delete your own timers. Keep this chat. The app refuses a start "
+       "on a turn the user did not type. After a refusal, a session with a parent sends the parent the handover path "
+       "and asks for a successor. A session without a parent keeps working and starts the successor on the next "
+       "message from the user. If you already started the successor, ignore this notice.")
+STANDBY = ("[harness rotation: the app starts a session only on a turn the user typed. If the user typed this message "
+           "and no idle successor of yours is waiting, start one now. Call mcp__ccd_session__start_session with "
+           "initiation \"user_asked\", context \"fresh\" and use_worktree false. The title is the next name under your "
+           "own naming convention (\"Orchestrator 16\" follows \"Orchestrator 15\"). The brief tells the successor to "
+           "reply ready, end the turn and take over when your handover message arrives. Then call detach_session on "
+           "the successor and write its id in your notes. At rotation, send the successor the handover with "
+           "SendMessage.]")
 
 
 # ---------------------------------------------------------------- sensor
@@ -100,6 +111,21 @@ def enabled(ctx: ledger.Ctx, cwd) -> bool:
 
 # ---------------------------------------------------------------- the notice
 
+def seen_tool(ctx: ledger.Ctx, tool: str, tool_input: dict) -> None:
+    """Remember a session that starts sessions or messages them: an orchestrator or a lead."""
+    target = str(tool_input.get("to") or tool_input.get("session_id") or "")
+    if tool == "mcp__ccd_session__start_session" or (
+            tool in ("SendMessage", "mcp__ccd_session_mgmt__send_message") and target.startswith("local_")):
+        ctx.session["coordinates"] = True
+
+
+def typed(prompt: str) -> bool:
+    """Whether a prompt can be the user's own words. A session message, a finish note or a task note is not.
+    A timer prompt has no wrapper and passes, so STANDBY tells the model to check."""
+    if "<cross-session-message" in prompt or "<task-notification" in prompt:
+        return False
+    return bool(h.own_words(prompt).strip())
+
 def levels(cfg: dict) -> tuple[list, float]:
     """Warning percentages and the rotation point."""
     point = cfg["block_pct"] if cfg["block_pct"] > 0 else h.GOVERNANCE["rotation"]["block_pct"]
@@ -109,7 +135,8 @@ def levels(cfg: dict) -> tuple[list, float]:
 
 def notice(ctx: ledger.Ctx, data: dict, cfg: dict, where: str) -> str:
     """The text for one hook (`tool`, `prompt` or `stop`), or empty. A warning prints once. Past the
-    rotation point each hook speaks once, and again after REPEAT_STEP more points."""
+    rotation point each hook speaks once, and again after REPEAT_STEP more points. A session that works with
+    other sessions gets the notice on each typed message, because automated turns use up the single notice."""
     tokens, model = context_usage(data.get("transcript_path") or ctx.session.get("transcript"))
     if not tokens:
         return ""
@@ -117,18 +144,21 @@ def notice(ctx: ledger.Ctx, data: dict, cfg: dict, where: str) -> str:
     pct = 100 * tokens / window
     warns, point = levels(cfg)
     rot = ctx.rot
-    if pct < (warns[0] if warns else point):
-        rot.clear()
-        return ""
+    lead = where == "prompt" and ctx.session.get("coordinates") and typed(str(data.get("prompt") or ""))
     size = f"context {pct:.0f}% of {window} tokens"
     if pct >= point:
         last = rot.get(where)
-        if last is not None and pct < last + REPEAT_STEP:
+        if not lead and last is not None and pct < last + REPEAT_STEP:
             return ""
         rot[where] = pct
         return f"[harness rotation: {size}, past the rotation point of {point:.0f}%. {HOW}]"
+    standby = STANDBY if lead and pct >= STANDBY_PCT else ""
+    if pct < (warns[0] if warns else point):
+        rot.clear()
+        return standby
     due = [w for w in warns if pct >= w and w not in rot.get("warned", [])]
     if where == "stop" or not due:
-        return ""
+        return standby
     rot["warned"] = rot.get("warned", []) + due
-    return f"[harness rotation: {size}. At {point:.0f}% this session rotates. Finish the current step.]"
+    warning = f"[harness rotation: {size}. At {point:.0f}% this session rotates. Finish the current step.]"
+    return "\n".join(line for line in (warning, standby) if line)

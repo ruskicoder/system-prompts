@@ -130,5 +130,38 @@ class NoticeTests(Gov):
         self.assertPushes(self.bash(WORK))
 
 
+class StandbyTests(Gov):
+    WINDOW_DATA = {"context_window_size": WINDOW}
+
+    def say(self, text):
+        return self.prompt(text, context_window=self.WINDOW_DATA)
+
+    def coordinate(self):
+        self.gate("SendMessage", {"to": "local_abc", "message": "status"})
+
+    def test_a_typed_message_asks_a_coordinating_session_for_a_waiting_successor(self):
+        self.percent(40)
+        self.coordinate()
+        self.assertIn("no idle successor", self.say("good night"))
+
+    def test_other_sessions_and_automated_turns_get_no_successor_line(self):
+        self.percent(40)
+        self.assertNotIn("no idle successor", self.say("good night"))
+        self.coordinate()
+        for text in ('<cross-session-message from="local_abc">done</cross-session-message>',
+                     "<system-reminder>The session finished a turn.</system-reminder>",
+                     "<task-notification>done</task-notification>"):
+            with self.subTest(text=text):
+                self.assertNotIn("no idle successor", self.say(text))
+        self.percent(20)
+        self.assertNotIn("no idle successor", self.say("good night"))
+
+    def test_an_automated_turn_does_not_use_up_the_users_notice(self):
+        self.percent(66)
+        self.coordinate()
+        self.assertIn("Rotate now", self.say('<cross-session-message from="local_abc">done</cross-session-message>'))
+        self.assertIn("Rotate now", self.say("why have you not rotated"))
+
+
 if __name__ == "__main__":
     unittest.main()
