@@ -122,6 +122,37 @@ timer and its check remain.
 While `harness afk:` is on, keep working and park questions with `harnessctl.py park`. After AFK ends,
 show the table, then the parked items one at a time.
 
+## Sprint
+
+Sprint mode means a deadline in the project file, enforced by the hooks. The deadline carries the user's
+standing order to work without idle time. When the user says "full force" and names a date, run
+`harnessctl.py sprint on --until "2026-12-29 23:59"` in the project folder.
+
+```toml
+[sprint]
+until = "2026-12-29 23:59"                 # local time
+wake_minutes = 10                          # idle minutes before a wake
+titles = "orchestrator [0-9]+|Team lead"   # optional: session titles that must not idle
+questions = "ignore/sprint-questions.md"
+```
+
+While the deadline is ahead, the hooks do the following.
+
+1. Give the time and the time left with the user's messages, and at `wake_minutes` intervals during tool work.
+2. Refuse the end of a turn once while the task list has open steps.
+3. Wake an idle working session after `wake_minutes`. Spare sessions that used no tool are left alone.
+4. Refuse a question dialog, unless the user's last message holds "ask me".
+5. Skip the decision audit table. The log stays on disk.
+
+**Questions.** Write the question as one line in the list file and continue the other work. Team leads also send
+the question to the manager. The manager shows the open lines in the next-step box.
+
+**Stand down.** After a handover, or with nothing left to do, run `harnessctl.py sprint stand-down`. The wake
+message gives the full command with the session id. `sprint off` ends the sprint for the project.
+
+**Limits.** After 6 wakes without tool work, the wakes of that session stop until the next message or tool
+call. At the Dormant mark no session is woken. The words "stop" from the user pause the wakes of that session.
+
 ## Focus
 
 The `[harness focus: ...]` block names the open work. Answer the message first, then continue the work,

@@ -21,6 +21,7 @@ import harness_lib as h
 import intent
 import ledger
 import rotation
+import sprint
 
 STALE_PLAN_DAYS = 30
 ROLE_RE = re.compile(r"harness role:[ \t]*([^\n]{1,80})", re.I)
@@ -258,11 +259,17 @@ def main() -> int:
     session["last_mode"] = mode["mode"]
     if sid:
         h.save_session(sid, session)
+    if provider == "claude" and action == "prompt":
+        try:
+            out.append(sprint.on_prompt(sid, data, prompt))
+        except Exception as exc:  # noqa: BLE001  the mode tag still prints
+            print(f"{h.MARKER}: sprint: {type(exc).__name__}: {exc}", file=sys.stderr)
     if provider == "claude":
         try:
             out += governance(action, data, prompt)
         except Exception as exc:  # noqa: BLE001  the mode tag still prints
             print(f"{h.MARKER}: governance: {type(exc).__name__}: {exc}", file=sys.stderr)
+    out = [line for line in out if line]
     if out:
         print("\n".join(out))
     return 0

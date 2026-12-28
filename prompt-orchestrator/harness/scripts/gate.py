@@ -24,6 +24,7 @@ import intent
 import ledger
 import risk
 import rotation
+import sprint
 
 SPAWN_TOOLS = ("Agent", "Task", "Workflow", "SendMessage")
 CREATED_KEPT = 500
@@ -219,6 +220,12 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict | None:
         rotation.seen_tool(ctx, tool, tool_input)
         if rotation.enabled(ctx, data.get("cwd")):
             context = rotation.notice(ctx, data, h.table("rotation", data.get("cwd")), "tool")
+        refusal, clock = "", ""
+        with contextlib.suppress(Exception):  # the sprint clock never costs the gate its answer
+            refusal, clock = sprint.on_tool(ctx, data, tool)
+        if refusal:
+            return answer("deny", refusal)
+        context = "\n".join(part for part in (context, clock) if part)
     found = risk_gate(ctx, data, tool, tool_input)
     if context:
         notes = [context, (found or {}).get("additionalContext")]
