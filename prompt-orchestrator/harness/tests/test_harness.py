@@ -73,14 +73,17 @@ class ModeTests(unittest.TestCase):
     def test_bands(self):
         self.assertEqual("Surplus", self.mode(10, 20, 0.5))      # pace -30
         self.assertEqual("Normal", self.mode(10, 50, 0.5))       # pace 0
-        self.assertEqual("Conserve", self.mode(10, 65, 0.5))     # pace +15
+        self.assertEqual("Normal", self.mode(10, 65, 0.5))       # ahead of pace throttles nothing
         self.assertEqual("Conserve", self.mode(80, 50, 0.5))     # 5-hour at 75%+
         self.assertEqual("Critical", self.mode(90, 50, 0.5))
-        self.assertEqual("Critical", self.mode(10, 95, 0.99))
+        self.assertEqual("Normal", self.mode(10, 94, 0.5))
+        self.assertEqual("Lean", self.mode(10, 95, 0.99))
+        self.assertEqual("Dormant", self.mode(10, 98, 0.5))
+        self.assertEqual("Dormant", self.mode(95, 99, 0.5))
 
     def test_boundaries(self):
         self.assertEqual("Surplus", self.mode(0, 35, 0.5))       # pace exactly -15
-        self.assertEqual("Normal", self.mode(0, 60, 0.5))        # pace exactly +10
+        self.assertEqual("Normal", self.mode(0, 80, 0.5))        # 80% weekly runs as usual
         self.assertEqual("Conserve", self.mode(75, 0, 0.5))
 
     def test_stale_or_missing_is_normal(self):

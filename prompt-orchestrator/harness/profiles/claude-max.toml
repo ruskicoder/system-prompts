@@ -23,9 +23,10 @@ weekly_share = 0.5
 
 [modes]
 surplus_pace = -15
-conserve_pace = 10
 conserve_five_hour = 75
 critical = 90
+lean = 95
+dormant = 98
 fable_warn = 80
 stale_minutes = 15
 
@@ -34,3 +35,5 @@ surplus = 6
 normal = 4
 conserve = 2
 critical = 0
+lean = 2
+dormant = 0

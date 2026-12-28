@@ -23,16 +23,16 @@ import tomllib
 HARNESS_HOME = Path(__file__).resolve().parent.parent
 MARKER = "prompt-orchestrator-harness"
 WINDOWS = {"five_hour": 5 * 3600, "seven_day": 7 * 24 * 3600}
-MODES = ("Surplus", "Normal", "Conserve", "Critical")
+MODES = ("Surplus", "Normal", "Conserve", "Critical", "Lean", "Dormant")
 FALLBACK_PROFILE = {"claude": "claude-pro", "codex": "codex-plus"}
 CRITICAL_AGENTS = ("critical-architect", "critical-reviewer")
 DEFAULT_FABLE_PHRASES = ("spin up fable", "use fable", "run fable", "fable with credits",
                          "critical-architect", "critical-reviewer")
 NEGATION_RE = re.compile(r"\b(?:don't|do not|dont|never|no|without|not)\b(?:\W+\w+){0,2}\W*$")
 PROFILE_OVERRIDE_RE = re.compile(r"harness profile:\s*([a-z0-9][a-z0-9-]*)", re.I)
-DEFAULT_MODES = {"surplus_pace": -15, "conserve_pace": 10, "conserve_five_hour": 75,
-                 "critical": 90, "fable_warn": 80, "stale_minutes": 15}
-DEFAULT_FANOUT = {"surplus": 6, "normal": 4, "conserve": 2, "critical": 0}
+DEFAULT_MODES = {"surplus_pace": -15, "conserve_five_hour": 75, "critical": 90, "lean": 95, "dormant": 98,
+                 "fable_warn": 80, "stale_minutes": 15}
+DEFAULT_FANOUT = {"surplus": 6, "normal": 4, "conserve": 2, "critical": 0, "lean": 2, "dormant": 0}
 # Governance tables. The user config overrides these defaults. A repo `.harness.toml` may only tighten them.
 GOVERNANCE = {
     "rotation": {"enabled": True, "warn_pcts": [55, 60], "block_pct": 65, "budget_tokens": 0, "dir": ""},
@@ -293,11 +293,15 @@ def compute_mode(quota: dict, modes: dict, now: float | None = None) -> dict:
     result["five_hour"] = five.get("used")
     result["weekly"] = week.get("used")
     result["weekly_pace"] = pace(week, WINDOWS["seven_day"], now)
-    used = [v for v in (result["five_hour"], result["weekly"]) if v is not None]
-    if any(v >= modes["critical"] for v in used):
+    five_used, week_used = result["five_hour"] or 0, result["weekly"] or 0
+    # The weekly limit throttles only from `lean` up. Pace ahead of the week throttles nothing.
+    if week_used >= modes["dormant"]:
+        result["mode"] = "Dormant"
+    elif five_used >= modes["critical"]:
         result["mode"] = "Critical"
-    elif ((result["weekly_pace"] is not None and result["weekly_pace"] > modes["conserve_pace"])
-          or (result["five_hour"] is not None and result["five_hour"] >= modes["conserve_five_hour"])):
+    elif week_used >= modes["lean"]:
+        result["mode"] = "Lean"
+    elif five_used >= modes["conserve_five_hour"]:
         result["mode"] = "Conserve"
     elif result["weekly_pace"] is not None and result["weekly_pace"] <= modes["surplus_pace"]:
         result["mode"] = "Surplus"

@@ -24,16 +24,36 @@ Agents declare a tier, never a model. The active plan profile maps tiers to mode
 
 ## 2. Power modes (replace core section E)
 
-| Mode | When (from the tag) | You do |
+| Mode | When (from the tag or the usage reading) | You do |
 |---|---|---|
 | Surplus | weekly use well behind pace | delegate freely up to the fan-out cap; parallelize independent work |
-| Normal | on pace | delegate per section 4 |
-| Conserve | ahead of pace, or 5-hour use 75%+ | batch chores into one spawn; keep fan-out at the cap (usually 2); prefer `light` for filtering |
-| Critical | 5-hour or weekly use 90%+ | no new spawns unless the user asks; checkpoint, finish the current task, report |
+| Normal | weekly use below 95% | delegate per section 4; work at full pace |
+| Conserve | 5-hour use 75%+ | batch chores into one spawn; keep fan-out at the cap (usually 2); prefer `light` for filtering |
+| Critical | 5-hour use 90%+ | no new spawns unless the user asks; checkpoint, finish the current task, report |
+| Lean | weekly use 95%+ | stop the threads that can wait; keep the needed flow and spend few tokens |
+| Dormant | weekly use 98%+ | builders and team leads sleep; light checks only until the weekly reset |
 
-- Mode changes tier choice and fan-out only. Never lower an agent's effort; effort is never `low`.
+- Below 95% weekly use, do not throttle, trim or slow the work because of weekly use or pace.
+- Conserve and Critical change tier choice and fan-out only. Never lower an agent's effort; effort is <!-- prose-allow -->
+  never `low`. <!-- prose-allow -->
 - Surplus never triggers or suggests the frontier tier.
-- Data marked stale means Normal. Do not guess the user's usage.
+- In the Claude desktop app the tag has stale data. Read the real usage with `get_usage` at the start of long
+  work and at the periodic checks. Without a reading, treat the mode as Normal. Do not guess the usage.
+
+**Lean.** Pick the builders and team leads whose threads can wait. Tell those sessions to finish the current
+step cleanly, write a handover file and end the turn. Keep the needed flow running with short messages and
+targeted reads.
+
+**Dormant.** Before dormancy, builders and team leads finish cleanly and write handovers, so no context is
+lost. Then:
+
+1. Write your own handover with the state, the sleeping session ids and the resume order.
+2. Keep the sessions open, so a message can wake the sleeping sessions.
+3. Stop the repeating timers, such as heartbeats and watchdogs.
+4. Set one timer for the weekly reset time from the usage reading.
+5. While you wait, keep checks light. Run tasks that need no AI work, such as CI runs, builds and compiles.
+6. At the reset, resume at full capacity. Wake the sessions with `SendMessage`, point the sessions at the
+   handovers and create the repeating timers again.
 
 ## 3. Frontier tier (Fable) protocol
 
