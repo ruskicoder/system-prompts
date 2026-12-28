@@ -15,6 +15,7 @@
     harnessctl.py park --question TEXT [--action TEXT] [--session ID]
     harnessctl.py parked [--session ID]
     harnessctl.py risk --tool Bash --command CMD | --tool Write --file PATH [--cwd DIR]
+    harnessctl.py order list | done N --proof TEXT | answered N | talk N | dropped N --proof TEXT
 
 `set-profile` re-renders the installed Claude or Codex agents for the new profile, so agent
 model fields always match the active plan.
@@ -242,6 +243,21 @@ def cmd_sprint(args) -> int:
     return 0
 
 
+def cmd_order(args) -> int:
+    import orders
+    cwd = os.getcwd()
+    if args.order_cmd == "list":
+        print("\n".join(orders.one_line(o) for o in orders.read(cwd)["orders"][-60:]) or "no orders")
+        return 0
+    if args.number is None:
+        print(f"order {args.order_cmd} needs the order number", file=sys.stderr)
+        return 2
+    sid, _ = session_ctx(args)
+    said = orders.claim(cwd, args.number, args.order_cmd, args.proof, sid)
+    print(said)
+    return 0 if said.startswith(f"order #{args.number}: ") else 2
+
+
 def cmd_risk(args) -> int:
     import risk
     tool_input = {"command": args.command} if args.command is not None else {"file_path": args.file}
@@ -320,6 +336,11 @@ def main(argv=None) -> int:
     p.add_argument("--until", default="", help='end of the sprint, "2026-12-29 23:59"')
     p.add_argument("--titles", default="", help="regular expression for the session titles that must not idle")
     p.set_defaults(func=cmd_sprint)
+    p = with_session(sub.add_parser("order", help="the user's orders of this project"))
+    p.add_argument("order_cmd", choices=("list", "done", "answered", "talk", "dropped"))
+    p.add_argument("number", type=int, nargs="?")
+    p.add_argument("--proof", default="", help="words copied from the evidence")
+    p.set_defaults(func=cmd_order)
     p = sub.add_parser("risk", help="print the blast radius of one call")
     p.add_argument("--tool", default="Bash")
     p.add_argument("--command")

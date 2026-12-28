@@ -30,7 +30,7 @@ BLOCK_START = f"<!-- {h.MARKER}:start -->"
 BLOCK_END = f"<!-- {h.MARKER}:end -->"
 HOOK_TAG = "harness:"
 ENTRY_POINTS = ("mode_hook.py", "fable_gate.py", "verify_gate.py", "gate.py", "audit_gate.py", "sprint.py",
-                "history.py", "statusline.py")
+                "history.py", "orders.py", "statusline.py")
 LEGACY_KIRO = Path.home() / ".claude" / "rules" / "instructions.instructions.md"
 
 
@@ -320,12 +320,16 @@ def install_claude(rec: Recorder, args) -> None:
             # One hook per part, because the app caps the context one hook may add.
             give = [(None, hook_cmd("history.py", "give", str(part)), 60, f"record {part}") for part in range(1, 9)]
             keep = (None, hook_cmd("history.py", "keep"), 60, "record keep")
+            show = (None, hook_cmd("orders.py", "show"), 60, "orders")
+            check = (None, hook_cmd("orders.py", "check"), 60, "order check")
+            # Wakes the idle manager while orders are open and no sprint runs.
+            watch = (None, hook_cmd("orders.py", "wake"), 3600, "order wake", {"asyncRewake": True})
             merge_hooks(settings, {
-                "SessionStart": [(None, hook_cmd("mode_hook.py", "start"), 10, "plan mode"), *give],
-                "UserPromptSubmit": [(None, hook_cmd("mode_hook.py", "prompt"), 10, "plan mode"), *give],
+                "SessionStart": [(None, hook_cmd("mode_hook.py", "start"), 10, "plan mode"), *give, show],
+                "UserPromptSubmit": [(None, hook_cmd("mode_hook.py", "prompt"), 10, "plan mode"), *give, show],
                 "PreToolUse": [("Agent|Task", hook_cmd("fable_gate.py"), 10, "frontier gate"),
                                (None, hook_cmd("gate.py"), 10, "governance gate")],
-                "Stop": [verify, audit, keep, wake],
+                "Stop": [verify, audit, check, keep, wake, watch],
                 "SubagentStop": [verify, audit],
             })
     edit_json(rec, root / "settings.json", edit)

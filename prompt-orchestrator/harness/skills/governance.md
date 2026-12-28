@@ -155,6 +155,21 @@ message gives the full command with the session id. `sprint off` ends the sprint
 **Limits.** After 6 wakes without tool work, the wakes of that session stop until the next message or tool
 call. At the Dormant mark no session is woken. The words "stop" from the user pause the wakes of that session.
 
+## Record and orders
+
+**Record.** The hooks copy the user's typed messages, dialog answers, `wrap_up` recaps and session reports into
+one file per project. New sessions get the newest rows at their start. No model writes the record.
+
+**Orders.** In projects with more than one working session, typed messages stay open orders until a close
+with `harnessctl.py order`.
+
+1. `done N --proof "<words>"` needs words from a tool result or a session report made after the order. The
+   Stop hook looks for the words. The echo of the proof does not count.
+2. `answered N` works for a message with a question mark, and `talk N` for a message of 8 words or fewer.
+3. `dropped N --proof "<words>"` needs words the user typed later.
+4. The turn end is refused once for an untouched order. Settled orders are not reopened or offered again.
+5. Without a sprint, the session the user typed to last is woken after 10 idle minutes, 3 times at most.
+
 ## Focus
 
 The `[harness focus: ...]` block names the open work. Answer the message first, then continue the work,

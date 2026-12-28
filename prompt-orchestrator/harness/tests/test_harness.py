@@ -444,7 +444,7 @@ class InstallerTests(TempHome):
         self.assertFalse(legacy.exists())
         self.assertEqual("claude-max", h.user_config()["profiles"]["claude"])
         self.assertTrue((ih.data_home() / "scripts" / "mode_hook.py").exists())
-        self.assertEqual(4, len(settings["hooks"]["Stop"]))  # verify, audit, record and sprint wake
+        self.assertEqual(6, len(settings["hooks"]["Stop"]))  # verify, audit, orders (2), record, sprint wake
 
         ih.uninstall_tool("claude")
         self.assertEqual(original, json.loads((claude / "settings.json").read_text()))
