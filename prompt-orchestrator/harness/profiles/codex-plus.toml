@@ -20,8 +20,9 @@ included = false
 surplus_pace = -15
 conserve_five_hour = 75
 critical = 90
-lean = 95
-dormant = 98
+weekly_conserve = 80
+lean = 90
+dormant = 95
 fable_warn = 80
 stale_minutes = 15
 

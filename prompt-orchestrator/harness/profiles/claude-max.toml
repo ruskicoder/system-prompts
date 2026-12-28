@@ -25,6 +25,7 @@ weekly_share = 0.5
 surplus_pace = -15
 conserve_five_hour = 75
 critical = 90
+weekly_conserve = 95
 lean = 95
 dormant = 98
 fable_warn = 80

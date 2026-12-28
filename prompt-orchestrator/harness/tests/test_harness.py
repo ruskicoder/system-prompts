@@ -76,15 +76,27 @@ class ModeTests(unittest.TestCase):
         self.assertEqual("Normal", self.mode(10, 65, 0.5))       # ahead of pace throttles nothing
         self.assertEqual("Conserve", self.mode(80, 50, 0.5))     # 5-hour at 75%+
         self.assertEqual("Critical", self.mode(90, 50, 0.5))
-        self.assertEqual("Normal", self.mode(10, 94, 0.5))
-        self.assertEqual("Lean", self.mode(10, 95, 0.99))
-        self.assertEqual("Dormant", self.mode(10, 98, 0.5))
         self.assertEqual("Dormant", self.mode(95, 99, 0.5))
 
     def test_boundaries(self):
         self.assertEqual("Surplus", self.mode(0, 35, 0.5))       # pace exactly -15
-        self.assertEqual("Normal", self.mode(0, 80, 0.5))        # 80% weekly runs as usual
+        self.assertEqual("Normal", self.mode(0, 60, 0.5))        # pace exactly +10
         self.assertEqual("Conserve", self.mode(75, 0, 0.5))
+
+    def weekly(self, profile, week):
+        modes = h.load_profile(profile)["modes"]
+        return h.compute_mode(self.quota(10, week, week / 100), modes, now=1_000_000.0)["mode"]
+
+    def test_weekly_limit_on_max(self):
+        for week, want in ((80, "Normal"), (94, "Normal"), (95, "Lean"), (97, "Lean"), (98, "Dormant")):
+            with self.subTest(week=week):
+                self.assertEqual(want, self.weekly("claude-max", week))
+
+    def test_weekly_limit_on_pro_plus_and_free(self):
+        for name in ("claude-pro", "codex-plus", "free"):
+            for week, want in ((79, "Normal"), (80, "Conserve"), (90, "Lean"), (95, "Dormant"), (98, "Dormant")):
+                with self.subTest(profile=name, week=week):
+                    self.assertEqual(want, self.weekly(name, week))
 
     def test_stale_or_missing_is_normal(self):
         old = self.quota(95, 95, 0.5, now=1_000_000.0 - 3600)

@@ -30,7 +30,7 @@ DEFAULT_FABLE_PHRASES = ("spin up fable", "use fable", "run fable", "fable with 
                          "critical-architect", "critical-reviewer")
 NEGATION_RE = re.compile(r"\b(?:don't|do not|dont|never|no|without|not)\b(?:\W+\w+){0,2}\W*$")
 PROFILE_OVERRIDE_RE = re.compile(r"harness profile:\s*([a-z0-9][a-z0-9-]*)", re.I)
-DEFAULT_MODES = {"surplus_pace": -15, "conserve_five_hour": 75, "critical": 90, "lean": 95, "dormant": 98,
+DEFAULT_MODES = {"surplus_pace": -15, "conserve_five_hour": 75, "critical": 90, "weekly_conserve": 80, "lean": 90, "dormant": 95,
                  "fable_warn": 80, "stale_minutes": 15}
 DEFAULT_FANOUT = {"surplus": 6, "normal": 4, "conserve": 2, "critical": 0, "lean": 2, "dormant": 0}
 # Governance tables. The user config overrides these defaults. A repo `.harness.toml` may only tighten them.
@@ -294,14 +294,14 @@ def compute_mode(quota: dict, modes: dict, now: float | None = None) -> dict:
     result["weekly"] = week.get("used")
     result["weekly_pace"] = pace(week, WINDOWS["seven_day"], now)
     five_used, week_used = result["five_hour"] or 0, result["weekly"] or 0
-    # The weekly limit throttles only from `lean` up. Pace ahead of the week throttles nothing.
+    # Weekly percentages differ by plan (profile `[modes]`). Pace ahead of the week throttles nothing.
     if week_used >= modes["dormant"]:
         result["mode"] = "Dormant"
     elif five_used >= modes["critical"]:
         result["mode"] = "Critical"
     elif week_used >= modes["lean"]:
         result["mode"] = "Lean"
-    elif five_used >= modes["conserve_five_hour"]:
+    elif five_used >= modes["conserve_five_hour"] or week_used >= modes["weekly_conserve"]:
         result["mode"] = "Conserve"
     elif result["weekly_pace"] is not None and result["weekly_pace"] <= modes["surplus_pace"]:
         result["mode"] = "Surplus"
