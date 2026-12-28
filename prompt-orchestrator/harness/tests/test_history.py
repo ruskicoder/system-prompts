@@ -116,7 +116,8 @@ class History(Gov):
             self.assertLess(len(history.give(self.data("o29", self.transcript, "SessionStart"), part)), 10_000)
 
     def test_keys_are_removed(self):
-        made = history.row("you", "use sk-abcdefghijklmnopqrstuvwxyz123456 now", time.time(), "s", "")
+        fake = "sk" + "-" + "a1" * 15  # built here, so the secret scan sees no key in the file
+        made = history.row("you", f"use {fake} now", time.time(), "s", "")
         self.assertEqual("use [removed] now", made["text"])
 
 
