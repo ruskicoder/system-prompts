@@ -32,10 +32,14 @@ def stopped(message: str) -> bool:
     return bool(STOP_WORDS_RE.search(h.own_words(message))) or message.lstrip().startswith(INTERRUPT)
 
 
-REASON = ("harness ask: this turn puts a choice to the user, and no question dialog was shown. Call "
+REASON = ("harness ask: this turn puts a choice to the user, and no question dialog was shown. Follow the "
+          "Questions section of the governance skill. A builder or team lead that another session started opens no "
+          "dialog and sends the question to that session with SendMessage. An orchestrator answers the questions it "
+          "can settle and announces each question with the answer. For a question only the user can settle, while "
+          "the user sleeps or is away, list the question for later and continue the other work. Otherwise call "
           "AskUserQuestion now, one entry per open decision (at most 4), with your recommendation as the first "
-          "option. Explain each choice in plain words. Write nothing after the dialog is answered except the "
-          "work it unblocks.")
+          "option. Explain each choice in plain words. Write nothing after the dialog is answered except the work "
+          "it unblocks.")
 
 
 def turn(path) -> tuple[list[str], list[tuple[str, dict]], str]:

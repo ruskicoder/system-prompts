@@ -38,9 +38,21 @@ the user's own words confirms a contract, and after a rejection or a wide scope 
 
 No hook refuses a question. Ask as often as the work needs.
 
-Put a choice to the user with `AskUserQuestion`, with the recommendation as the first option. Tables
-in chat and lines in the next-step box are easy to miss. The Stop hook asks for the dialog when a turn
-put a choice to the user without one. While AFK is on, park the question so the work goes on.
+**Who answers.** Builders and team leads that another session started open no dialog. Send the question to that
+session with `SendMessage`, then continue the work that does not depend on the answer. The orchestrator
+answers the questions it can settle from the standing orders, the records and the code. In its next report to
+the user, the orchestrator announces the question and the answer it gave. Questions that need the user go to
+the user. <!-- prose-allow -->
+
+**How the user is asked** depends on the state of the user.
+
+| State | Questions that need the user |
+|---|---|
+| Working | `AskUserQuestion`, with the recommendation as the first option |
+| Asleep or away | no dialog; add the question to a list, continue the other work and show the list on return |
+| `harness afk:` on | park with `harnessctl.py park` |
+
+Tables in chat and lines in the next-step box are easy to miss, so a working user gets the dialog.
 
 ## Rotation
 

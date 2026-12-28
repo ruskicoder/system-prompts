@@ -4,6 +4,8 @@ import unittest
 
 from gov import Gov, h
 
+import ask
+
 TABLE = "| Option | Gain |\n|---|---|\n| Small one | light |\n| Big one | screens |\n"
 STATUS = "| Item | State |\n|---|---|\n| release | installed |\n"
 AUDIT = "| id | decision | tier | undo |\n|---|---|---|---|\n| D-1 | git push | T3 | none |\n"
@@ -29,6 +31,10 @@ class AskDialog(Gov):
 
     def asks(self, *rows, **kw):
         return "harness ask" in self.stop(*rows, **kw).get("reason", "")
+
+    def test_the_reason_says_who_answers_and_when(self):
+        for part in ("team lead", "SendMessage", "announces", "sleeps or is away", "AskUserQuestion"):
+            self.assertIn(part, ask.REASON)
 
     def test_the_gate_never_refuses_a_question(self):
         ask = {"questions": [{"question": "Do I install today?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
