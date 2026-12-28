@@ -159,7 +159,7 @@ call. At the Dormant mark no session is woken. The words "stop" from the user pa
 
 **Ledger.** The hooks copy the typed messages, dialog answers, replies on user turns, recaps of other turns,
 session reports and state-changing calls into one file per project, whole. The ledger is written by script only.
-An orchestrator line is the sessions that share a title once the number is removed. The line loads at most 100,000
+Sessions whose titles match without the number form one orchestrator line. The line loads at most 100,000
 characters of the ledger at a session start and after a compaction. Open demands come first, then one line per
 older turn and call, then the newest conversation whole. The file names what is left out, and
 `harnessctl.py ledger show N` returns the original. Sessions outside the line load the open demands only.
