@@ -14,6 +14,8 @@ PLAN = {"items": [{"content": "run the panel checks", "status": "in_progress"},
                   {"content": "write the pages", "status": "pending"}], "scope": "first_task"}
 DONE = {"items": [{"content": "run the panel checks", "status": "completed"}], "scope": "continuation"}
 UPDATE = "mcp__ccd_turn__update_plan"
+WRAP = "mcp__ccd_turn__wrap_up"
+REPORT = 'Another Claude session sent a message:\n<cross-session-message from="local_1">done</cross-session-message>'
 QUESTION = {"questions": [{"question": "Do I install today?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
 
 
@@ -86,6 +88,28 @@ class Sprint(Gov):
         self.assertIn("harness sprint", reason)
         self.assertIn("run the panel checks; write the pages", reason)
         self.assertNotIn("harness sprint", self.stop(active=True).get("reason", ""))
+
+    def test_wrap_up_closes_the_list_so_the_end_is_not_refused(self):
+        self.working()
+        self.gate(WRAP, {"recap": "Both checks ran."})
+        self.assertNotIn("harness sprint", self.stop().get("reason", ""))
+        self.assertIn("harness sprint wake", self.wake())
+
+    def test_a_blocked_wrap_up_leaves_the_steps_open(self):
+        self.working()
+        self.gate(WRAP, {"recap": "Waiting for the key.", "blocked": True})
+        self.assertIn("run the panel checks", self.stop().get("reason", ""))
+
+    def test_a_session_message_keeps_the_pause_the_user_set(self):
+        self.working()
+        self.prompt("stop")
+        self.assertNotIn("harness sprint", self.prompt(REPORT))
+        self.assertEqual("", self.wake())
+
+    def test_session_messages_do_not_repeat_the_full_order(self):
+        self.assertIn("End no turn", self.prompt(REPORT))
+        self.assertNotIn("harness sprint", self.prompt(REPORT))
+        self.assertIn("End no turn", self.prompt("go on"))
 
     def test_no_audit_table_in_a_sprint(self):
         self.working()

@@ -290,7 +290,7 @@ class InstallTests(Gov):
         hooks = json.loads((claude / "settings.json").read_text())["hooks"]
         commands = {event: [x["command"].split("/")[-1].split()[0].strip('"') for g in groups for x in g["hooks"]]
                     for event, groups in hooks.items()}
-        self.assertEqual(["mine", "verify_gate.py", "audit_gate.py", "sprint.py"], commands["Stop"])
+        self.assertEqual(["mine", "verify_gate.py", "audit_gate.py", "history.py", "sprint.py"], commands["Stop"])
         self.assertTrue(hooks["Stop"][-1]["hooks"][0]["asyncRewake"])
         self.assertEqual(["fable_gate.py", "gate.py"], commands["PreToolUse"])
         self.assertEqual(["verify_gate.py", "audit_gate.py"], commands["SubagentStop"])
