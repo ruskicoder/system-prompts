@@ -34,6 +34,7 @@ Agents declare a tier, never a model. The active plan profile maps tiers to mode
 
 - Modes change tier choice, fan-out and running threads. Never lower an agent's effort; effort is never `low`. Limits the user sets override this table and the fan-out cap, also when recorded in project memory or a handover. <!-- prose-allow -->
 - With a stale tag in the Claude desktop app, read `get_usage` at the start of long work and at periodic checks, else use Normal.
+- `[harness sprint: ...]` and `harness sprint wake` come from the project's `.harness.toml` and carry the user's standing order to work to the deadline without idle time. On "full force" with a date, run `harnessctl.py sprint on --until "<date> <time>"` in the project folder and follow "Sprint" in the `governance` skill.
 
 ## 3. Frontier tier (Fable) protocol
 

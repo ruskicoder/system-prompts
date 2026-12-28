@@ -212,6 +212,36 @@ def cmd_parked(args) -> int:
     return 0
 
 
+def cmd_sprint(args) -> int:
+    import re
+    import sprint
+    folder = h.find_repo_config(os.getcwd())[1] or Path.cwd()
+    path = folder / ".harness.toml"
+    if args.sprint_cmd in ("stand-down", "resume"):
+        sid, ledger = session_ctx(args)
+        stands = args.sprint_cmd == "stand-down"
+        with h.lock(sid):
+            ctx = ledger.Ctx(sid)
+            ctx.session.setdefault("sprint", {})["stood_down"] = stands
+            ctx.save()
+        print(f"sprint: session {sid} {'stands down' if stands else 'resumes'}")
+        return 0
+    if args.sprint_cmd in ("on", "off"):
+        if args.sprint_cmd == "on" and sprint.deadline(args.until) is None:
+            print('--until needs a date like "2026-12-29 23:59"', file=sys.stderr)
+            return 2
+        old = path.read_text(encoding="utf-8") if path.is_file() else ""
+        kept = re.sub(r"(?ms)^\[sprint\]\n.*?(?=^\[|\Z)", "", old).rstrip("\n")
+        if args.sprint_cmd == "on":
+            table = {"until": args.until, **({"titles": args.titles} if args.titles else {})}
+            body = "\n".join(f"{k} = {h.toml_value(v)}" for k, v in table.items())
+            kept = f"{kept}\n\n[sprint]\n{body}".lstrip("\n")
+        path.write_text(kept + "\n" if kept else "", encoding="utf-8")
+    cfg = sprint.settings(folder)
+    print(f"sprint: {sprint.clock(cfg)} ({path})" if cfg else f"sprint: off ({path})")
+    return 0
+
+
 def cmd_risk(args) -> int:
     import risk
     tool_input = {"command": args.command} if args.command is not None else {"file_path": args.file}
@@ -285,6 +315,11 @@ def main(argv=None) -> int:
     p.add_argument("--action", default="")
     p.set_defaults(func=cmd_park)
     with_session(sub.add_parser("parked")).set_defaults(func=cmd_parked)
+    p = with_session(sub.add_parser("sprint", help="deadline mode of the project in this folder"))
+    p.add_argument("sprint_cmd", choices=("on", "off", "status", "stand-down", "resume"))
+    p.add_argument("--until", default="", help='end of the sprint, "2026-12-29 23:59"')
+    p.add_argument("--titles", default="", help="regular expression for the session titles that must not idle")
+    p.set_defaults(func=cmd_sprint)
     p = sub.add_parser("risk", help="print the blast radius of one call")
     p.add_argument("--tool", default="Bash")
     p.add_argument("--command")

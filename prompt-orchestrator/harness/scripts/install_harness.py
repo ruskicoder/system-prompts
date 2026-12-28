@@ -29,7 +29,8 @@ TOOLS = ("claude", "codex", "opencode", "cursor", "copilot", "gemini", "antigrav
 BLOCK_START = f"<!-- {h.MARKER}:start -->"
 BLOCK_END = f"<!-- {h.MARKER}:end -->"
 HOOK_TAG = "harness:"
-ENTRY_POINTS = ("mode_hook.py", "fable_gate.py", "verify_gate.py", "gate.py", "audit_gate.py", "statusline.py")
+ENTRY_POINTS = ("mode_hook.py", "fable_gate.py", "verify_gate.py", "gate.py", "audit_gate.py", "sprint.py",
+                "statusline.py")
 LEGACY_KIRO = Path.home() / ".claude" / "rules" / "instructions.instructions.md"
 
 
@@ -232,7 +233,7 @@ def overlay_text() -> str:
 # ---------------------------------------------------------------- JSON settings merges
 
 def merge_hooks(settings: dict, entries: dict) -> None:
-    """Replace the harness hooks with `entries`: event -> list of (matcher, command, timeout, label)."""
+    """Replace the harness hooks with `entries`: event -> list of (matcher, command, timeout, label[, extra])."""
     hooks = settings.setdefault("hooks", {})
     for event, groups in list(hooks.items()):
         kept = []
@@ -246,9 +247,9 @@ def merge_hooks(settings: dict, entries: dict) -> None:
         else:
             del hooks[event]
     for event, groups in entries.items():
-        for matcher, command, timeout, label in groups:
+        for matcher, command, timeout, label, *extra in groups:
             group = {"hooks": [{"type": "command", "command": command, "timeout": timeout,
-                                "statusMessage": f"{HOOK_TAG} {label}"}]}
+                                "statusMessage": f"{HOOK_TAG} {label}", **(extra[0] if extra else {})}]}
             if matcher:
                 group["matcher"] = matcher
             hooks.setdefault(event, []).append(group)
@@ -314,12 +315,14 @@ def install_claude(rec: Recorder, args) -> None:
         if not args.no_hooks:
             verify = (None, hook_cmd("verify_gate.py"), 900, "verify gate")
             audit = (None, hook_cmd("audit_gate.py"), 10, "audit gate")
+            # Runs behind the session after each turn and wakes an idle one while a sprint runs.
+            wake = (None, hook_cmd("sprint.py", "wake"), 3600, "sprint wake", {"asyncRewake": True})
             merge_hooks(settings, {
                 "SessionStart": [(None, hook_cmd("mode_hook.py", "start"), 10, "plan mode")],
                 "UserPromptSubmit": [(None, hook_cmd("mode_hook.py", "prompt"), 10, "plan mode")],
                 "PreToolUse": [("Agent|Task", hook_cmd("fable_gate.py"), 10, "frontier gate"),
                                (None, hook_cmd("gate.py"), 10, "governance gate")],
-                "Stop": [verify, audit],
+                "Stop": [verify, audit, wake],
                 "SubagentStop": [verify, audit],
             })
     edit_json(rec, root / "settings.json", edit)

@@ -18,6 +18,7 @@ import harness_lib as h
 import intent
 import ledger
 import rotation
+import sprint
 
 QUOTE_RE = re.compile(r"\"([^\"\n]{8,400})\"|\u201c([^\u201d\n]{8,400})\u201d")
 
@@ -116,20 +117,27 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict:
     push = rotation.notice(ctx, data, cfg, "stop") if rotation.enabled(ctx, cwd) else ""
     reason, message, question = "", "", ""
     away = ledger.afk_active(ctx.scope)
+    sprinting, drive = False, ""
+    with contextlib.suppress(Exception):  # the sprint check never costs the other reasons
+        sprinting = bool(sprint.settings(cwd))
+        if not push:
+            drive = sprint.stop_reason(ctx, data)
     with contextlib.suppress(Exception):  # the dialog check never costs the other reasons
-        if not push and not away:
+        if not push and not away and not sprinting:
             question = ask.stop_reason(data, cwd)
     if h.table("risk", cwd)["mode"] != "off" or h.table("intent", cwd)["mode"] != "off":
         note_assumption(ctx, str(data.get("last_assistant_message") or ""))
-        if not question:  # a table appended after a question buries it, so the rows wait
+        # A table appended after a question buries it, and a sprint spends no turn on tables: the rows wait.
+        if not question and not sprinting:
             reason, message = audit(ctx, data)
     nudge = ""
     with contextlib.suppress(Exception):  # the focus push never costs the other reasons
-        if h.table("focus", cwd)["enabled"] and not push and not question:
+        if h.table("focus", cwd)["enabled"] and not push and not question and not drive:
             nudge = focus.stop_reason(ctx.scope, ctx.session.get("focus_turn", {}), data)
     out = {}
-    if push or reason or nudge or question:
-        out = {"decision": "block", "reason": "\n\n".join(part for part in (push, reason, nudge, question) if part)}
+    if push or drive or reason or nudge or question:
+        out = {"decision": "block",
+               "reason": "\n\n".join(part for part in (push, drive, reason, nudge, question) if part)}
     if message:
         out["systemMessage"] = message
     return out
