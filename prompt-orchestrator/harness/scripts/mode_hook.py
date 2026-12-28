@@ -54,7 +54,7 @@ def fable_line(profile: dict, mode: dict, quota: dict, prompt: str) -> str:
     else:
         model = profile.get("tiers", {}).get("frontier") or "the session model"
         target = f"{model} at xhigh (Fable not included in {profile.get('name')})"
-    warn = mode["mode"] in ("Conserve", "Critical")
+    warn = mode["mode"] in ("Conserve", "Critical", "Lean", "Dormant")
     fable_used = (quota.get("fable") or {}).get("used")
     if fable_used is not None and fable_used >= profile["modes"]["fable_warn"]:
         warn = True

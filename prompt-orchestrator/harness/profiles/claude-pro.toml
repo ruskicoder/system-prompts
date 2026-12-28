@@ -24,9 +24,11 @@ credits_model = "fable"
 
 [modes]
 surplus_pace = -15
-conserve_pace = 10
 conserve_five_hour = 75
 critical = 90
+weekly_conserve = 80
+lean = 90
+dormant = 95
 fable_warn = 80
 stale_minutes = 15
 
@@ -35,3 +37,5 @@ surplus = 4
 normal = 3
 conserve = 1
 critical = 0
+lean = 1
+dormant = 0

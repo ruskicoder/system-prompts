@@ -83,6 +83,28 @@ keep one idle successor ready.
 After a refused start with no waiting successor, the session asks its parent for one. Sessions without a
 parent keep working and start the successor on the next message from the user.
 
+## Weekly limit
+
+The harness tag or `get_usage` gives the weekly use. The thresholds per plan are in section 2 of the overlay.
+
+**Lean.** Pick the builders and team leads whose threads can wait. Tell those sessions to finish the current
+step cleanly, write a handover file and end the turn. Keep the needed flow running with short messages and
+targeted reads.
+
+**Dormant.** Before dormancy, builders and team leads finish cleanly and write handovers, so no context is
+lost. Then:
+
+1. Write your own handover with the state, the sleeping session ids and the resume order.
+2. Keep the sessions open, so a message can wake the sleeping sessions.
+3. Set one timer for the weekly reset time from the usage reading.
+4. While you wait, keep checks light. Run tasks that need no AI work, such as CI runs, builds and compiles.
+5. At the reset, resume at full capacity. Wake the sessions with `SendMessage`, point the sessions at the
+   handovers and create the repeating timers again.
+
+On Max and above, stop the repeating timers that are not needed for the light checks. On Pro, Plus and free,
+only the timers and checks of the main orchestrator run from 95 percent. From 98 percent, only the one long
+timer and its check remain.
+
 ## AFK
 
 While `harness afk:` is on, keep working and park questions with `harnessctl.py park`. After AFK ends,

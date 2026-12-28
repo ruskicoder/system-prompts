@@ -29,3 +29,5 @@ surplus = 4
 normal = 4
 conserve = 2
 critical = 0
+lean = 2
+dormant = 0
