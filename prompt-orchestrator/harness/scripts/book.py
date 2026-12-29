@@ -295,7 +295,8 @@ def silent(data: dict, rows: list[dict], now: float) -> list[str]:
             still = (now - os.path.getmtime(os.path.join(folder_, f"{sid}.jsonl"))) / 60
         except OSError:
             continue
-        if SILENT_MINUTES < still < SILENT_HOURS * 60:
+        stood = ledger.Ctx(sid).session.get("sprint", {}).get("stood_down")
+        if SILENT_MINUTES < still < SILENT_HOURS * 60 and not stood:
             out.append((int(still), title.split(":")[0]))
     return [f"{name} {minutes} min" for minutes, name in sorted(out, reverse=True)[:3]]
 

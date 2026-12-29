@@ -30,6 +30,7 @@ DEFAULT_WAKE, DEFAULT_EMPTY, DEFAULT_QUESTIONS = 10, 6, "ignore/sprint-questions
 ASK_ME_RE = re.compile(r"\bask me\b", re.I)
 # A reply row can reach the transcript a little after the Stop hooks start.
 SETTLE_SECONDS = 20
+NEAR_HOURS = 2
 
 
 # ---------------------------------------------------------------- the project file
@@ -122,10 +123,11 @@ def title_of(transcript) -> str:
 
 
 def open_steps(ctx: ledger.Ctx) -> list[str]:
-    work = focus.open_work(ctx.scope)
-    if not work:
-        return []
-    return [step for step in [work["current"], *work["left"]] if step]
+    """The steps the session has not marked done. The closing summary ticks the list for the app only."""
+    plan = ctx.scope.get("focus", {}).get("plan", [])
+    left = [i for i in plan if i["status"] != "completed" or i.get("ticked")]
+    left.sort(key=lambda i: (i.get("ticked") or i["status"]) != "in_progress")
+    return [i["title"] for i in left if i.get("title")]
 
 
 def enrolled(ctx: ledger.Ctx, data: dict, cfg: dict) -> bool:
@@ -188,18 +190,36 @@ def on_prompt(sid: str, data: dict, prompt: str) -> str:
     return (f"[harness sprint: {clock(cfg, now)}. End no turn while work you can do is left. {question_rule(cfg)}]")
 
 
+def waiting_work(data: dict) -> tuple[list[str], list[str]]:
+    """(silent team leads, deadlines that are overdue or near) for the line this session belongs to."""
+    import book
+    import history
+    now = time.time()
+    rows = history.load(history.record_path(data.get("cwd"), data.get("transcript_path")))
+    near = [f"{'OVERDUE ' if i['due'] < now else ''}{book.stamp(i['due'])} {focus.clip(i['text'], 60)}"
+            for i in book.schedule(book.alive(book.folder(data))) if i["due"] - now < NEAR_HOURS * 3600]
+    return book.silent(data, rows, now), near
+
+
 def stop_reason(ctx: ledger.Ctx, data: dict) -> str:
-    """The one refusal of a turn end while the task list has open steps."""
+    """The one refusal of a turn end while work waits: an open step, a silent team lead or a near deadline."""
     cfg = settings(data.get("cwd"))
     if not cfg or data.get("stop_hook_active") or not enrolled(ctx, data, cfg):
         return ""
     steps = open_steps(ctx)
-    if not steps:
+    quiet, near = waiting_work(data)
+    if not (steps or quiet or near):
         return ""
-    listed = "; ".join(focus.clip(s, 100) for s in steps[:5])
-    return (f"harness sprint: {clock(cfg)}. Open steps: {listed}. Do the next step that waits on nothing now. If "
-            "each step waits on something, take other work from the plan or the queue, and give idle team leads "
-            "work. Then end the turn.")
+    found = []
+    if steps:
+        found.append("Steps not marked done: " + "; ".join(focus.clip(s, 100) for s in steps[:5]) + ".")
+    if quiet:
+        found.append(f"Silent team leads: {'; '.join(quiet)}.")
+    if near:
+        found.append(f"Deadlines: {'; '.join(near[:3])}.")
+    return (f"harness sprint: {clock(cfg)}. {' '.join(found)} Mark each finished step done. Then do the next step "
+            "that waits on nothing and give silent or idle team leads work. If nothing is left, say so in one line "
+            "and end the turn.")
 
 
 # ---------------------------------------------------------------- the wake hook

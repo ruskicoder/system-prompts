@@ -8,6 +8,8 @@ import unittest
 
 from gov import SCRIPTS, Gov, h
 
+import book
+import ledger
 import sprint
 
 PLAN = {"items": [{"content": "run the panel checks", "status": "in_progress"},
@@ -89,11 +91,36 @@ class Sprint(Gov):
         self.assertIn("run the panel checks; write the pages", reason)
         self.assertNotIn("harness sprint", self.stop(active=True).get("reason", ""))
 
-    def test_wrap_up_closes_the_list_so_the_end_is_not_refused(self):
+    def test_the_closing_summary_does_not_mark_steps_done(self):
         self.working()
         self.gate(WRAP, {"recap": "Both checks ran."})
-        self.assertNotIn("harness sprint", self.stop().get("reason", ""))
+        self.assertIn("run the panel checks", self.stop().get("reason", ""))
         self.assertIn("harness sprint wake", self.wake())
+
+    def test_steps_the_session_marks_done_are_not_refused(self):
+        self.working()
+        self.gate(WRAP, {"recap": "Both checks ran."})
+        self.gate(UPDATE, {"done": [1, 2]})
+        self.assertNotIn("harness sprint", self.stop().get("reason", ""))
+
+    def test_an_advance_after_the_summary_still_counts(self):
+        self.working(dict(PLAN, items=PLAN["items"][:1]))
+        self.gate(WRAP, {"recap": "Checks ran."})
+        self.gate(UPDATE, {"advance": True})
+        self.assertNotIn("harness sprint", self.stop().get("reason", ""))
+
+    def test_a_silent_lead_or_a_near_deadline_refuses_the_end(self):
+        self.working(DONE)
+        self.assertNotIn("harness sprint", self.stop().get("reason", ""))
+        self.addCleanup(setattr, book, "silent", book.silent)
+        book.silent = lambda *a: ["Team lead D2 40 min"]  # the hook below runs in this process
+        refusal = sprint.stop_reason(ledger.Ctx(self.sid), self.payload("Stop"))
+        self.assertIn("Silent team leads: Team lead D2", refusal)
+        book.silent = lambda *a: []
+        self.addCleanup(setattr, book, "schedule", book.schedule)
+        book.schedule = lambda found: [{"due": time.time() + 3600, "text": "Install window"}]
+        refusal = sprint.stop_reason(ledger.Ctx(self.sid), self.payload("Stop"))
+        self.assertIn("Install window", refusal)
 
     def test_a_blocked_wrap_up_leaves_the_steps_open(self):
         self.working()

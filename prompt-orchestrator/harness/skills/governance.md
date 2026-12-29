@@ -140,8 +140,9 @@ While the deadline is ahead, the hooks do the following.
 
 1. Give the time and the time left with the user's messages, and at `wake_minutes` intervals during tool work.
    Messages from other sessions get the time only, and get no line after the user said "stop".
-2. Refuse the end of a turn once while the task list has open steps. The desktop `wrap_up` call closes the
-   list, as in the app, unless the call says `blocked`.
+2. Refuse the end of a turn once while work waits. Waiting work is a step the session has not marked done, a
+   team lead silent for more than 15 minutes, or a deadline that is overdue or less than 2 hours away. The
+   desktop `wrap_up` call ticks the list for the app only. Mark a finished step with `update_plan`.
 3. Wake an idle working session after `wake_minutes`. Spare sessions that used no tool are left alone.
 4. Refuse a question dialog, unless the user's last message holds "ask me".
 5. Skip the decision audit table. The log stays on disk.

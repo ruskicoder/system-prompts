@@ -55,13 +55,15 @@ def update_plan(record: dict, sid: str, given: dict) -> None:
     def mark(position, status):
         if isinstance(position, int) and 0 < position <= len(plan):
             plan[position - 1]["status"] = status
+            plan[position - 1].pop("ticked", None)
 
     for position in given.get("done") or []:
         mark(position, "completed")
     mark(given.get("start"), "in_progress")
     if given.get("advance"):
-        for item in [i for i in plan if i["status"] == "in_progress"]:
+        for item in [i for i in plan if i["status"] == "in_progress" or i.get("ticked") == "in_progress"]:
             item["status"] = "completed"
+            item.pop("ticked", None)
         following = next((i for i in plan if i["status"] == "pending"), None)
         if following:
             following["status"] = "in_progress"
@@ -77,7 +79,8 @@ def record(scope: dict, sid: str, tool: str, given: dict) -> None:
     if wraps:  # the desktop app ticks off the whole list here, unless the work waits on the user
         if not given.get("blocked"):
             for item in kept.get("plan", []):
-                item["status"] = "completed"
+                if item["status"] != "completed":  # a sprint still counts a step the session never marked done
+                    item.update(ticked=item["status"], status="completed")
     elif tool == "TodoWrite":
         set_plan(kept, sid, [step(t) for t in given.get("todos") or []], False)
     elif tool == "TaskCreate":
@@ -93,6 +96,7 @@ def record(scope: dict, sid: str, tool: str, given: dict) -> None:
                 continue
             if given.get("status"):
                 item["status"] = STATES.get(str(given["status"]), "pending")
+                item.pop("ticked", None)
             if given.get("subject"):
                 item["title"] = clip(given["subject"], 200)
     elif tool.endswith("__update_plan"):
