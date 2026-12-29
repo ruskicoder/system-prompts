@@ -75,6 +75,19 @@ def settings(cwd, now: float | None = None) -> dict | None:
             "questions": str(root / str(table.get("questions") or DEFAULT_QUESTIONS))}
 
 
+def switch(folder, until: str = "", titles: str = ""):
+    """Write the `[sprint]` table of the folder's project file, or take it out. Returns the file."""
+    path = folder / ".harness.toml"
+    old = path.read_text(encoding="utf-8") if path.is_file() else ""
+    kept = re.sub(r"(?ms)^\[sprint\]\n.*?(?=^\[|\Z)", "", old).rstrip("\n")
+    if until:
+        table = {"until": until, **({"titles": titles} if titles else {})}
+        body = "\n".join(f"{k} = {h.toml_value(v)}" for k, v in table.items())
+        kept = f"{kept}\n\n[sprint]\n{body}".lstrip("\n")
+    path.write_text(kept + "\n" if kept else "", encoding="utf-8")
+    return path
+
+
 def clock(cfg: dict, now: float | None = None) -> str:
     now = now or time.time()
     stamp = lambda t: dt.datetime.fromtimestamp(t).strftime("%d/%m %H:%M")  # noqa: E731

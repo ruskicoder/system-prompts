@@ -96,6 +96,21 @@ def app_dirs() -> list[str]:
             os.path.join(os.environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming"), "Claude")]
 
 
+def app_titles() -> dict[str, str]:
+    """Claude session id -> title, for the sessions the app has not archived."""
+    out = {}
+    for base in app_dirs():
+        for name in glob.glob(os.path.join(base, "claude-code-sessions", "**", "local_*.json"), recursive=True):
+            try:
+                with open(name, encoding="utf-8") as handle:
+                    found = json.load(handle)
+            except (OSError, ValueError):
+                continue
+            if found.get("cliSessionId") and not found.get("isArchived"):
+                out[found["cliSessionId"]] = str(found.get("title") or "")
+    return out
+
+
 def title_of(transcript, sid: str) -> str:
     """The session's title: from the transcript, else from the app's session file, which exists earlier."""
     title = ""

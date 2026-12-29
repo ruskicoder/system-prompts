@@ -215,7 +215,6 @@ def cmd_parked(args) -> int:
 
 
 def cmd_sprint(args) -> int:
-    import re
     import sprint
     folder = h.find_repo_config(os.getcwd())[1] or Path.cwd()
     path = folder / ".harness.toml"
@@ -232,13 +231,8 @@ def cmd_sprint(args) -> int:
         if args.sprint_cmd == "on" and sprint.deadline(args.until) is None:
             print('--until needs a date like "2026-12-29 23:59"', file=sys.stderr)
             return 2
-        old = path.read_text(encoding="utf-8") if path.is_file() else ""
-        kept = re.sub(r"(?ms)^\[sprint\]\n.*?(?=^\[|\Z)", "", old).rstrip("\n")
-        if args.sprint_cmd == "on":
-            table = {"until": args.until, **({"titles": args.titles} if args.titles else {})}
-            body = "\n".join(f"{k} = {h.toml_value(v)}" for k, v in table.items())
-            kept = f"{kept}\n\n[sprint]\n{body}".lstrip("\n")
-        path.write_text(kept + "\n" if kept else "", encoding="utf-8")
+        on = args.sprint_cmd == "on"
+        sprint.switch(folder, args.until if on else "", args.titles if on else "")
     cfg = sprint.settings(folder)
     print(f"sprint: {sprint.clock(cfg)} ({path})" if cfg else f"sprint: off ({path})")
     return 0
@@ -255,7 +249,7 @@ def cmd_order(args) -> int:
         return 0
     if args.order_cmd == "mark":
         if len(args.words) < 2 or args.words[0] not in orders.MARKS:
-            print('order mark needs a kind and the words: mark demand|question|none "words"', file=sys.stderr)
+            print('order mark needs a kind and the words: mark demand|question|deadline|none "words"', file=sys.stderr)
             return 2
         data = {"session_id": sid, "cwd": cwd, "transcript_path": transcript}
         said = orders.mark(data, args.words[0], " ".join(args.words[1:]))
@@ -286,7 +280,7 @@ def cmd_ledger(args) -> int:
         print('ledger add needs a kind and a line: ledger add decision "<line>" --quote "<words>"', file=sys.stderr)
         return 2
     said = book.add_item(data, args.words[0], " ".join(args.words[1:]), args.quote, args.why, args.evidence,
-                         args.status, args.replaces)
+                         args.status, args.replaces, args.at, args.full_force)
     print(f"ledger: added {said}" if said[:2] in [f"{k}-" for k in book.KINDS.values()] else f"ledger: {said}")
     return 0 if said[:2] in [f"{k}-" for k in book.KINDS.values()] else 2
 
@@ -382,6 +376,8 @@ def main(argv=None) -> int:
     p.add_argument("--evidence", action="append", default=[], help="path[:line], commit or #PR")
     p.add_argument("--status", default="", help="for a thread: merged #N, open PR #N, in flight <branch>, ...")
     p.add_argument("--replaces", default="", help="the item number this one replaces")
+    p.add_argument("--at", default="", help='for a schedule line: "2026-12-29 19:30"')
+    p.add_argument("--full-force", action="store_true", help="for a schedule line: switch sprint mode on until --at")
     p.set_defaults(func=cmd_ledger)
     p = sub.add_parser("risk", help="print the blast radius of one call")
     p.add_argument("--tool", default="Bash")

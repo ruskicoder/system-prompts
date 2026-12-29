@@ -26,11 +26,13 @@ import harness_lib as h
 import history
 import ledger
 import rotation
+import sprint
 
-KINDS = {"summary": "S", "rule": "R", "thread": "T", "problem": "P", "decision": "D", "next": "N"}
+KINDS = {"summary": "S", "rule": "R", "thread": "T", "problem": "P", "decision": "D", "next": "N", "schedule": "A"}
 STATUS = ("merged", "open PR", "in flight", "verified, uncommitted", "reverted", "planned, not started")
 CAP = 40_000  # characters of LEDGER.md, about 10k tokens: one Read call takes the whole file
 LINE, ASKS, NEWEST = 200, 3, 5
+BOARD, SILENT_MINUTES, SILENT_HOURS, REPORT_MINUTES = 600, 15, 6, 30
 DUE = re.compile(r"^ran .*(?:git (?:-C \S+ )?(?:commit|merge)|gh pr (?:create|merge))\b")
 
 
@@ -118,7 +120,7 @@ def resolve(ref: str, root, rows: list[dict]) -> dict | None:
 
 
 def add_item(data: dict, kind: str, text: str, quote: str = "", why: str = "", evidence=(), status: str = "",
-             replaces: str = "") -> str:
+             replaces: str = "", at: str = "", full_force: bool = False) -> str:
     """Add one line to the ledger. Returns its number, or the reason it was refused."""
     if kind not in KINDS:
         return f"kind must be one of {', '.join(KINDS)}"
@@ -129,6 +131,11 @@ def add_item(data: dict, kind: str, text: str, quote: str = "", why: str = "", e
         return f"the line needs 1 to {LINE} characters" if kind != "rule" else "a rule needs --quote"
     if kind == "thread" and not status.startswith(STATUS):
         return f"a thread needs --status starting with one of: {', '.join(STATUS)}"
+    due = sprint.deadline(at) if at else None
+    if kind == "schedule" and due is None and status != "done":
+        return 'a schedule line needs --at like "2026-12-29 19:30", or --status done with --replaces'
+    if full_force and (kind != "schedule" or not quote or due is None or due <= time.time()):
+        return "--full-force needs a schedule line with a later --at and --quote of the user's order"
     rows = history.load(history.keep(data))
     refs = []
     if quote:
@@ -152,8 +159,10 @@ def add_item(data: dict, kind: str, text: str, quote: str = "", why: str = "", e
         number = 1 + sum(1 for i in held if i["kind"] == kind)
         made = {"id": f"{KINDS[kind]}-{number}", "kind": kind, "at": time.time(), "sid": data.get("session_id"),
                 "text": text, "why": " ".join(why.split())[:LINE], "status": status, "replaces": replaces,
-                "refs": refs}
+                "refs": refs, "due": due}
         private(here / "items.jsonl", json.dumps(made) + "\n", "a")
+    if full_force:
+        sprint.switch(root, at)
     render(data)
     return made["id"]
 
@@ -179,6 +188,22 @@ def entry_line(item: dict, here, places: dict) -> str:
     status = f" [{item['status']}]" if item["status"] else ""
     why = f" Why: {item['why']}" if item["why"] else ""
     return f"- **{item['id']}**{status} {when} {item['text']}{why} {' '.join(link(r, here, places) for r in item['refs'])}"
+
+
+def alive(here) -> list[dict]:
+    held = items(here)
+    gone = {i["replaces"] for i in held if i["replaces"]}
+    return [i for i in held if i["id"] not in gone]
+
+
+def schedule(found: list[dict]) -> list[dict]:
+    """The deadlines that are not done, soonest first."""
+    return sorted((i for i in found if i["kind"] == "schedule" and i["status"] != "done" and i.get("due")),
+                  key=lambda i: i["due"])
+
+
+def stamp(at: float) -> str:
+    return dt.datetime.fromtimestamp(at).strftime("%d/%m %H:%M")
 
 
 def demand_lines(data: dict, here, places: dict, rows: list[dict]) -> list[str]:
@@ -215,12 +240,10 @@ def render(data: dict) -> str:
     rows = history.load(history.keep(data))
     with h.lock(f"book-{h.safe_name(str(here))[-80:]}", timeout=8.0, stale=60.0):
         places = write_days(here, rows)
-        held = items(here)
-        gone = {i["replaces"] for i in held if i["replaces"]}
-        alive = [i for i in held if i["id"] not in gone]
+        current = alive(here)
 
         def of(kind, last=0):
-            found = [entry_line(i, here, places) for i in alive if i["kind"] == kind]
+            found = [entry_line(i, here, places) for i in current if i["kind"] == kind]
             return found[-last:] if last else found
 
         head = ["# Ledger. Read this whole file before any other tool.", "",
@@ -229,7 +252,9 @@ def render(data: dict) -> str:
                 f"Add a line with `{h.ctl()} ledger add <{'|'.join(KINDS)}> \"<line>\" --quote \"<the user's "
                 "words>\" --evidence <path:line|commit|#PR>`."]
         fixed = [("Capsule", of("summary", NEWEST)), ("The user's rules, word for word", of("rule")),
-                 ("Open demands", demand_lines(data, here, places, rows)), ("Next move", of("next", 1))]
+                 ("Open demands", demand_lines(data, here, places, rows)),
+                 ("Schedule", [f"{entry_line(i, here, places)} **due {stamp(i['due'])}**" for i in schedule(current)]),
+                 ("Next move", of("next", 1))]
         growing = [("Threads", of("thread")), ("Problems", of("problem", NEWEST)), ("Decisions", of("decision"))]
         days = sorted((here / "turns").glob("*.md"), reverse=True)[:NEWEST]
         tail = [("Session files", session_files(here)),
@@ -243,12 +268,74 @@ def render(data: dict) -> str:
             longest.pop(0)  # the oldest line of the longest part stays in items.jsonl
             dropped += 1
         out = list(head)
-        for title, lines in fixed[:3] + growing + fixed[3:] + tail:
+        for title, lines in fixed[:4] + growing + fixed[4:] + tail:
             out += ["", f"## {title}", *(lines or ["- none"])]
         if dropped:
             out += ["", f"{dropped} older lines are in [items.jsonl](items.jsonl)."]
         private(here / "LEDGER.md", "\n".join(out) + "\n")
     return str(here / "LEDGER.md")
+
+
+# ---------------------------------------------------------------- the board
+
+def silent(data: dict, rows: list[dict], now: float) -> list[str]:
+    """The sessions this line started whose transcript has been still for a while."""
+    mine = history.line_of(history.title_of(data.get("transcript_path"), str(data.get("session_id"))))
+    started = {r["text"][len("start session "):] for r in rows
+               if r["kind"] == "act" and r["text"].startswith("start session ") and history.line_of(r["title"]) == mine}
+    if not started:
+        return []
+    out = []
+    folder_ = os.path.dirname(str(data.get("transcript_path")))
+    titles = history.app_titles()
+    for sid, title in titles.items():
+        if title not in started or history.line_of(title) == mine:
+            continue
+        try:
+            still = (now - os.path.getmtime(os.path.join(folder_, f"{sid}.jsonl"))) / 60
+        except OSError:
+            continue
+        if SILENT_MINUTES < still < SILENT_HOURS * 60:
+            out.append((int(still), title.split(":")[0]))
+    return [f"{name} {minutes} min" for minutes, name in sorted(out, reverse=True)[:3]]
+
+
+def board(data: dict, now: float | None = None) -> str:
+    """Time, open demands, deadlines and silent team leads in one short block."""
+    import orders
+    now = now or time.time()
+    root = root_of(data)
+    cfg = sprint.settings(str(root))
+    clock = sprint.clock(cfg, now) if cfg else f"now {stamp(now)}, no sprint"
+    open_ = [o for o in orders.read(data.get("cwd"), data.get("transcript_path"))["orders"]
+             if o["status"] in ("open", "unmarked")]
+    marked = [o for o in open_ if o["status"] == "open"]
+    parts_ = [f"harness board: {clock}",
+              f"open demands {len(marked)}, unmarked {len(open_) - len(marked)}"
+              + "".join(f"; O-{o['id']} {o['text'][:45]}" for o in marked[:3])]
+    due = schedule(alive(folder(data)))[:3]
+    if due:
+        parts_.append("due " + "; ".join(f"{'OVERDUE ' if i['due'] < now else ''}{stamp(i['due'])} {i['text'][:40]}"
+                                        for i in due))
+    quiet = silent(data, history.load(history.record_path(data.get("cwd"), data.get("transcript_path"))), now)
+    if quiet:
+        parts_.append("silent: " + "; ".join(quiet))
+    return f"[{' | '.join(parts_)}]"[:BOARD - 1] + ("]" if len(' | '.join(parts_)) + 2 > BOARD - 1 else "")
+
+
+def last_report(transcript) -> float:
+    try:
+        lines, _ = rotation.tail_lines(transcript, 4 * 1024 * 1024)
+    except (OSError, TypeError):
+        return 0.0
+    for entry in rotation.entries(lines):
+        if entry.get("type") != "assistant" or entry.get("isSidechain"):
+            continue
+        for block in (entry.get("message") or {}).get("content") or []:
+            if isinstance(block, dict) and block.get("type") == "tool_use" \
+                    and str(block.get("name", "")).endswith("__wrap_up"):
+                return history.stamp(entry.get("timestamp"))
+    return 0.0
 
 
 # ---------------------------------------------------------------- the forced read
@@ -361,14 +448,20 @@ def check(data: dict) -> str:
         due = [r for r in rows if r["sid"] == sid and r["at"] > since
                and (r["kind"] == "answer" or r["kind"] == "act" and DUE.match(r["text"]))]
         missing = bool(due) and not any(at >= due[0]["at"] for at in added)
-        state["asks"] = state.get("asks", 0) + 1 if missing or unread else 0
-        if not (missing or unread) or state["asks"] > ASKS:
+        # During a sprint the user gets a status at least this often. "stop" from the user pauses the rule.
+        late = bool(sprint.settings(str(root_of(data)))) and not ctx.session.get("sprint", {}).get("paused") \
+            and time.time() - last_report(data.get("transcript_path")) > REPORT_MINUTES * 60
+        state["asks"] = state.get("asks", 0) + 1 if missing or unread or late else 0
+        if not (missing or unread or late) or state["asks"] > ASKS:
             state.update(noted=time.time(), asks=0)
             ctx.save()
             return ""
         ctx.save()
     if unread:
         return f"harness ledger: read {folder(data) / 'LEDGER.md'} completely, then answer."
+    if late and not missing:
+        return (f"harness sprint: the user had no status for {REPORT_MINUTES} minutes. {board(data)} Give the status "
+                "in the wrap_up recap: what moved, what is open, what comes next. Then end the turn.")
     named = "; ".join(r["text"][:80] for r in due[:3])
     return (f"harness ledger: this turn holds a dialog answer, a commit or a pull request with no ledger line "
             f"({named}). Add one with `{h.ctl()} ledger add decision|thread \"<line>\" --quote \"<words>\" "
@@ -399,8 +492,10 @@ def main() -> int:
             path = render(data)
             title = history.title_of(data.get("transcript_path"), str(data.get("session_id")))
             if not title or history.line_of(title) in history.managers(rows):
-                print(f"[harness ledger: read {path} completely with the Read tool before any other tool. The "
-                      "hooks refuse other tools until the file is read.]")
+                if data.get("hook_event_name") == "SessionStart":
+                    print(f"[harness ledger: read {path} completely with the Read tool before any other tool. The "
+                          "hooks refuse other tools until the file is read.]")
+                print(board(data))
     return 0
 
 

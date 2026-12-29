@@ -175,6 +175,37 @@ class History(Gov):
         self.assertEqual("", book.check(data))
         self.assertTrue(target)
 
+    def test_a_full_force_order_switches_the_sprint_and_reaches_the_board(self):
+        path = self.team()
+        data = self.data("o28", path, "UserPromptSubmit")
+        self.assertIn("--full-force needs", book.add_item(data, "schedule", "Install", evidence=["src/a.py"],
+                                                          at="2099-01-01 10:00", full_force=True))
+        self.assertIn("needs --at", book.add_item(data, "schedule", "Install", quote="Never install release 3 today."))
+        self.assertEqual("A-1", book.add_item(data, "schedule", "Install window ends", quote="Never install release 3",
+                                              at="2099-01-01 10:00", full_force=True))
+        self.assertIn('until = "2099-01-01 10:00"', (self.repo / ".harness.toml").read_text())
+        self.assertEqual("A-2", book.add_item(data, "schedule", "Pictures due", quote="Never install release 3",
+                                              at="2020-01-01 10:00"))
+        board = book.board(data)
+        self.assertIn("OVERDUE 01/01 10:00 Pictures due", board)
+        self.assertIn("Install window ends", board)
+        self.assertLessEqual(len(board), book.BOARD)
+        self.assertIn("## Schedule", self.ledger_text(path))
+
+    def test_a_sprint_turn_without_a_recent_status_is_refused(self):
+        path = self.team()
+        data = self.data("o28", path, "Stop")
+        book.render(data)
+        (self.repo / ".harness.toml").write_text('[sprint]\nuntil = "2099-01-01 10:00"\n')
+        state = ledger.Ctx("o28")
+        state.session["book"] = {"noted": time.time(), "read": True, "worked": True, "offset": os.path.getsize(path)}
+        state.save()
+        self.addCleanup(setattr, book, "REPORT_MINUTES", book.REPORT_MINUTES)
+        book.REPORT_MINUTES = 5  # the last recap of the fixture is 8 minutes old
+        self.assertIn("no status", book.check(data))
+        self.session("o28", "orchestrator 28", told(time.time(), "Build passed."))
+        self.assertEqual("", book.check(data))
+
     def test_old_record_rows_come_over_once(self):
         now = time.time()
         path = self.session("o28", "orchestrator 28", report(now - 50, "D2: ready"))

@@ -163,7 +163,13 @@ next move. `turns/DATE.md` holds the full conversation of a day, and every ledge
 file line, to a commit or to a pull request. A session of an orchestrator line reads the whole `LEDGER.md` before
 any other tool, again after a compaction. <!-- prose-allow -->
 
-**Adding lines.** `harnessctl.py ledger add summary|rule|thread|problem|decision|next "<line>"` with `--quote`,
+**Board and schedule.** Every message a line session receives gets one block of at most 600 characters with the
+time left, open demands, deadlines with overdue ones marked and silent team leads. <!-- prose-allow -->
+`ledger add schedule "<what>" --at "<date time>" --quote "<words>"` files a deadline, and `--full-force` switches
+sprint mode on until the date. During a sprint the turn end is refused when the last status recap is older than 30
+minutes. The demand list is shown again only when it changed.
+
+**Adding lines.** `harnessctl.py ledger add summary|rule|thread|problem|decision|next|schedule "<line>"` with `--quote`,
 `--evidence`, `--why`, `--status` and `--replaces`. The script refuses a quote the user did not type and evidence
 that does not resolve. The turn end is refused at most 3 times when a dialog answer, commit or pull request has no
 line. The layout follows the `recall` and `show-me-your-work` skills of `cursor/plugins` (MIT, Lauren Tan).

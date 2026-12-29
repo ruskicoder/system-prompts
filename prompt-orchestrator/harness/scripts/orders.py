@@ -14,6 +14,7 @@ exact words from the message: no keyword decides what a message is, and no rewri
 from __future__ import annotations
 
 import glob
+import hashlib
 import json
 import sys
 import time
@@ -24,7 +25,7 @@ import ledger
 import rotation
 
 VERBS = ("done", "dropped")
-MARKS = ("demand", "question", "none")
+MARKS = ("demand", "question", "deadline", "none")
 MIN_PROOF, MIN_QUOTE, ASKS, SHOW_OPEN, SHOW_SETTLED, TEXT = 8, 8, 3, 25, 20, 220
 WAKE_MINUTES, MAX_WAKES = 10, 3
 
@@ -102,7 +103,9 @@ def one_line(order: dict) -> str:
 
 def how_to_mark() -> str:
     return (f"Mark with `{h.ctl()} order mark demand \"<exact words of the message>\"` (one call per request), "
-            "`mark question \"<words>\"` or `mark none \"<words>\"` when the message asks for nothing.")
+            "`mark question \"<words>\"`, `mark deadline \"<words>\"` for a date or a full force order (then add "
+            f"`{h.ctl()} ledger add schedule \"<what>\" --at \"YYYY-MM-DD HH:MM\" --quote \"<words>\"`, with "
+            "--full-force for full force), or `mark none \"<words>\"` when the message asks for nothing.")
 
 
 def listing(book: dict, typed: bool = False) -> str:
@@ -123,6 +126,19 @@ def listing(book: dict, typed: bool = False) -> str:
             lines.append(f"{len(open_) - SHOW_OPEN} older ones: `{ctl} list`")
         lines += [one_line(o) for o in settled]
     return "\n".join(lines)[:9500]
+
+
+def repeats(sid: str, text: str) -> bool:
+    """Whether this session already has this list."""
+    digest = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()
+    with h.lock(sid):
+        ctx = ledger.Ctx(sid)
+        state = ctx.session.setdefault("orders", {})
+        if state.get("shown") == digest:
+            return True
+        state["shown"] = digest
+        ctx.save()
+    return False
 
 
 def mark(data: dict, kind: str, quote: str) -> str:
@@ -213,12 +229,19 @@ def proven(order: dict, made: dict, data: dict) -> bool:
                for result, call in evidence(data.get("transcript_path"), order["at"]))
 
 
+def filed(data: dict, order: dict) -> bool:
+    """Whether a schedule line quotes a message marked as a deadline."""
+    import book
+    return any(i["kind"] == "schedule" and any("row" in r for r in i["refs"]) and i["at"] >= order["at"]
+               for i in book.items(book.folder(data)))
+
+
 def check(data: dict) -> str:
     """Settle this session's claims and marks. Returns the reason to refuse the turn end, or nothing."""
     sid, cwd = data.get("session_id"), data.get("cwd")
     sync(data)
     transcript = data.get("transcript_path")
-    refused, untouched, unmarked = [], [], []
+    refused, untouched, unmarked, undated = [], [], [], []
     with locked(cwd, transcript):
         book = read(cwd, transcript)
         for order in book["orders"]:
@@ -233,6 +256,12 @@ def check(data: dict) -> str:
                 continue
             if order["status"] == "question":
                 order["status"] = "answered"  # the turn ends with the reply
+            elif order["status"] == "deadline":
+                if filed(data, order):
+                    order["status"] = "filed"
+                elif order.get("asks", 0) < ASKS:
+                    order["asks"] = order.get("asks", 0) + 1
+                    undated.append(one_line(order))
             elif order["status"] == "unmarked" and order.get("asks", 0) < ASKS:
                 order["asks"] = order.get("asks", 0) + 1
                 unmarked.append(one_line(order))
@@ -242,9 +271,12 @@ def check(data: dict) -> str:
         h.write_json(path_of(cwd, transcript), book)
     if data.get("stop_hook_active"):
         refused, untouched = [], []
-    if not (refused or untouched or unmarked):
+    if not (refused or untouched or unmarked or undated):
         return ""
     reason = "harness demands: "
+    if undated:
+        reason += ("these deadlines of the user have no schedule line:\n" + "\n".join(undated[-4:])
+                   + f"\nAdd each with `{h.ctl()} ledger add schedule` and --quote of the same words. ")
     if unmarked:
         reason += "these messages of the user have no mark:\n" + "\n".join(unmarked[-8:]) + f"\n{how_to_mark()} "
     if refused:
@@ -312,9 +344,12 @@ def main() -> int:
     if action == "show":
         book = sync(data)  # the ledger hooks give the list at a session start
         if data.get("hook_event_name") == "UserPromptSubmit" and book["since"]:
-            text = listing(book, rotation.typed(str(data.get("prompt", ""))))
-            if text:
+            typed = rotation.typed(str(data.get("prompt", "")))
+            text = listing(book, typed)
+            if text and not repeats(data["session_id"], listing(book)):
                 print(text)
+            elif typed:
+                print(f"[harness demands: mark the message the user typed in this turn before you finish. {how_to_mark()}]")
     elif action == "check":
         reason = check(data)
         said = {"decision": "block", "reason": reason} if reason else {}

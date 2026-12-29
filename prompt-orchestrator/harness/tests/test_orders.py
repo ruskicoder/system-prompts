@@ -73,6 +73,20 @@ class Orders(Gov):
         self.add(typed(self.now - 5, "Dude, this session is so stupid."))
         self.assertEqual("order #3: none", self.mark("none", "Dude, this session is so stupid."))
 
+    def test_the_same_list_is_not_given_twice(self):
+        self.assertFalse(orders.repeats("s1", "#1 open | Install"))
+        self.assertTrue(orders.repeats("s1", "#1 open | Install"))
+        self.assertFalse(orders.repeats("s1", "#1 done | Install"))
+
+    def test_a_deadline_mark_needs_a_schedule_line(self):
+        import book
+        self.mark("deadline", "test it today")
+        self.mark("question", "why is the vault off?")
+        self.assertIn("no schedule line", orders.check(self.data()))
+        book.add_item(self.data(), "schedule", "Test", quote="test it today", at="2099-01-01 10:00")
+        orders.check(self.data())
+        self.assertEqual(["filed", "answered"], self.status())
+
     def test_a_missing_mark_refuses_the_turn_end_three_times(self):
         for _ in range(3):
             self.assertIn("no mark", orders.check(self.data(stop_hook_active=True)))
