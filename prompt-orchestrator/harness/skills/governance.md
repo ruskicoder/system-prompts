@@ -158,24 +158,25 @@ call. At the Dormant mark no session is woken. The words "stop" from the user pa
 ## Ledger and demands
 
 **Ledger.** In projects with more than one working session, the hooks keep `ignore/ledger/` in the project.
-`LEDGER.md` holds the capsule, the user's rules word for word, open demands, threads, problems, decisions and the
-next move. `turns/DATE.md` holds the full conversation of a day, and every ledger item links to a line there, to a
-file line, to a commit or to a pull request. A session of an orchestrator line reads the whole `LEDGER.md` before
-any other tool, again after a compaction. <!-- prose-allow -->
+The file `LEDGER.md` holds the capsule, the user's rules word for word, open demands, the schedule, threads,
+problems, decisions and the next move. The day files `turns/DATE.md` hold the full conversation. Ledger items link
+to a day-file line, a code line, a commit or a pull request. Sessions of an orchestrator line read the whole
+`LEDGER.md` before other tools and again after a compaction.
 
-**Board and schedule.** Every message a line session receives gets one block of at most 600 characters with the
-time left, open demands, deadlines with overdue ones marked and silent team leads. <!-- prose-allow -->
+**Board and schedule.** Messages to a line session carry one block of at most 600 characters with the time left,
+open demands, deadlines with overdue ones marked and silent team leads. The command
 `ledger add schedule "<what>" --at "<date time>" --quote "<words>"` files a deadline, and `--full-force` switches
 sprint mode on until the date. During a sprint the turn end is refused when the last status recap is older than 30
-minutes. The demand list is shown again only when it changed.
+minutes. The demand list is shown again only when the list changed.
 
-**Adding lines.** `harnessctl.py ledger add summary|rule|thread|problem|decision|next|schedule "<line>"` with `--quote`,
-`--evidence`, `--why`, `--status` and `--replaces`. The script refuses a quote the user did not type and evidence
-that does not resolve. The turn end is refused at most 3 times when a dialog answer, commit or pull request has no
-line. The layout follows the `recall` and `show-me-your-work` skills of `cursor/plugins` (MIT, Lauren Tan).
+**Adding lines.** Run `harnessctl.py ledger add summary|rule|thread|problem|decision|next|schedule "<line>"` with
+`--quote`, `--evidence`, `--why`, `--status` and `--replaces`. The script refuses a quote the user did not type and
+evidence that does not resolve. The turn end is refused at most 3 times when a dialog answer, commit or pull
+request has no line. The layout follows the `recall` and `show-me-your-work` skills of `cursor/plugins`
+(MIT, Lauren Tan).
 
 **Marks.** In projects with more than one working session, a typed message stays `unmarked` until the session
-runs `harnessctl.py order mark demand|question|none "<words>"` with exact words from the message. Keyword matching
+runs `harnessctl.py order mark demand|question|deadline|none "<words>"` with exact words from the message. Keyword matching
 is not used. The turn end asks for a missing mark at most 3 times. Questions are answered when the turn ends.
 The stop hooks ask for no dialog on a turn the user did not start, and "nothing wakes me" from the user ends the
 order wakes.
