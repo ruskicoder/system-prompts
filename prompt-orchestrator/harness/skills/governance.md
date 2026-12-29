@@ -140,8 +140,10 @@ While the deadline is ahead, the hooks do the following.
 
 1. Give the time and the time left with the user's messages, and at `wake_minutes` intervals during tool work.
    Messages from other sessions get the time only, and get no line after the user said "stop".
-2. Refuse the end of a turn once while the task list has open steps. The desktop `wrap_up` call closes the
-   list, as in the app, unless the call says `blocked`.
+2. Refuse the end of the orchestrator's turn once while the user's own work waits. Waiting work is an open
+   demand, or a deadline that is overdue or less than 2 hours away. Steps and ideas a session wrote itself do not
+   count, and a team lead is not refused. Tasks given to another session name their source with `Source:`, and
+   ideas only the team raised are filed with `ledger add proposal` instead of assigned.
 3. Wake an idle working session after `wake_minutes`. Spare sessions that used no tool are left alone.
 4. Refuse a question dialog, unless the user's last message holds "ask me".
 5. Skip the decision audit table. The log stays on disk.
@@ -155,22 +157,39 @@ message gives the full command with the session id. `sprint off` ends the sprint
 **Limits.** After 6 wakes without tool work, the wakes of that session stop until the next message or tool
 call. At the Dormant mark no session is woken. The words "stop" from the user pause the wakes of that session.
 
-## Record and orders
+## Ledger and demands
 
-**Record.** The hooks copy the user's typed messages, dialog answers, `wrap_up` recaps and session reports into
-one file per project. New sessions get the newest rows at their start. No model writes the record.
+**Ledger.** In projects with more than one working session, the hooks keep `ignore/ledger/` in the project.
+The file `LEDGER.md` holds the capsule, the user's rules word for word, open demands, the schedule, threads,
+problems, decisions and the next move. The day files `turns/DATE.md` hold the full conversation. Ledger items link
+to a day-file line, a code line, a commit or a pull request. Sessions of an orchestrator line read the whole
+`LEDGER.md` before other tools and again after a compaction.
 
-**Orders.** In projects with more than one working session, typed requests stay open orders until a close
-with `harnessctl.py order`. Requests are questions, work verbs, wishes and faults. Complaints and stray keys
-open no order. The stop hooks ask for no dialog on a turn the user did not start, and "nothing wakes me" from
-the user ends the order wakes.
+**Board and schedule.** Messages to a line session carry one block of at most 600 characters with the time left,
+open demands, deadlines with overdue ones marked and silent team leads. The command
+`ledger add schedule "<what>" --at "<date time>" --quote "<words>"` files a deadline, and `--full-force` switches
+sprint mode on until the date. During a sprint the turn end is refused when the last status recap is older than 30
+minutes. The demand list is shown again only when the list changed.
 
-1. `done N --proof "<words>"` needs words from a tool result or a session report made after the order. The
+**Adding lines.** Run `harnessctl.py ledger add summary|rule|thread|problem|decision|next|schedule|proposal "<line>"` with
+`--quote`, `--evidence`, `--why`, `--status` and `--replaces`. The script refuses a quote the user did not type and
+evidence that does not resolve. The turn end is refused at most 3 times when a dialog answer, commit or pull
+request has no line. The layout follows the `recall` and `show-me-your-work` skills of `cursor/plugins`
+(MIT, Lauren Tan).
+
+**Marks.** In projects with more than one working session, a typed message stays `unmarked` until the session
+runs `harnessctl.py order mark demand|question|deadline|none "<words>"` with exact words from the message. Keyword matching
+is not used. The turn end asks for a missing mark at most 3 times. Questions are answered when the turn ends.
+The stop hooks ask for no dialog on a turn the user did not start, and "nothing wakes me" from the user ends the
+order wakes.
+
+1. `done N --proof "<words>"` needs words from a tool result or a session report made after the message. The
    Stop hook looks for the words. The echo of the proof does not count.
-2. `answered N` works for a message with a question mark, and `talk N` for a message of 8 words or fewer.
-3. `dropped N --proof "<words>"` needs words the user typed later.
-4. The turn end is refused once for an untouched order. Settled orders are not reopened or offered again.
-5. Without a sprint, the session the user typed to last is woken after 10 idle minutes, 3 times at most.
+2. `dropped N --proof "<words>"` needs words the user typed later.
+3. The turn end is refused once for an untouched demand. Settled demands stay settled.
+4. Without a sprint, the last session the user typed to is woken after 10 idle minutes while a marked demand is
+   open, 3 times at most.
+5. The user sees a warning when typed messages of the session are missing from the ledger.
 
 ## Focus
 

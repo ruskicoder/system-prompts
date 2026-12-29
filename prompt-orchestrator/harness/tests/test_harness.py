@@ -435,7 +435,7 @@ class InstallerTests(TempHome):
         self.assertIn("statusline.py", settings["statusLine"]["command"])
         self.assertEqual("my-status.sh", h.user_config()["statusline_wrap"])
         self.assertIn("SessionStart", settings["hooks"])
-        self.assertEqual(3, len(settings["hooks"]["PreToolUse"]))  # the user's own, fable gate, governance gate
+        self.assertEqual(4, len(settings["hooks"]["PreToolUse"]))  # the user's own, fable, governance, ledger read
         self.assertIn("@HARNESS.md", (claude / "CLAUDE.md").read_text())
         self.assertEqual("my own reviewer\n", (claude / "agents" / "reviewer.md").read_text())
         self.assertTrue(any("skipped" in n and "reviewer.md" in n for n in notes))
@@ -444,7 +444,7 @@ class InstallerTests(TempHome):
         self.assertFalse(legacy.exists())
         self.assertEqual("claude-max", h.user_config()["profiles"]["claude"])
         self.assertTrue((ih.data_home() / "scripts" / "mode_hook.py").exists())
-        self.assertEqual(6, len(settings["hooks"]["Stop"]))  # verify, audit, orders (2), record, sprint wake
+        self.assertEqual(7, len(settings["hooks"]["Stop"]))  # verify, audit, orders (2), ledger, record, sprint wake
 
         ih.uninstall_tool("claude")
         self.assertEqual(original, json.loads((claude / "settings.json").read_text()))

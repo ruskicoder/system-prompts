@@ -15,7 +15,8 @@
     harnessctl.py park --question TEXT [--action TEXT] [--session ID]
     harnessctl.py parked [--session ID]
     harnessctl.py risk --tool Bash --command CMD | --tool Write --file PATH [--cwd DIR]
-    harnessctl.py order list | done N --proof TEXT | answered N | talk N | dropped N --proof TEXT
+    harnessctl.py order list | mark demand|question|none WORDS | done N --proof TEXT | dropped N --proof TEXT
+    harnessctl.py ledger add KIND LINE [--quote W] [--evidence REF] [--status S] | show N | path
 
 `set-profile` re-renders the installed Claude or Codex agents for the new profile, so agent
 model fields always match the active plan.
@@ -214,7 +215,6 @@ def cmd_parked(args) -> int:
 
 
 def cmd_sprint(args) -> int:
-    import re
     import sprint
     folder = h.find_repo_config(os.getcwd())[1] or Path.cwd()
     path = folder / ".harness.toml"
@@ -231,13 +231,8 @@ def cmd_sprint(args) -> int:
         if args.sprint_cmd == "on" and sprint.deadline(args.until) is None:
             print('--until needs a date like "2026-12-29 23:59"', file=sys.stderr)
             return 2
-        old = path.read_text(encoding="utf-8") if path.is_file() else ""
-        kept = re.sub(r"(?ms)^\[sprint\]\n.*?(?=^\[|\Z)", "", old).rstrip("\n")
-        if args.sprint_cmd == "on":
-            table = {"until": args.until, **({"titles": args.titles} if args.titles else {})}
-            body = "\n".join(f"{k} = {h.toml_value(v)}" for k, v in table.items())
-            kept = f"{kept}\n\n[sprint]\n{body}".lstrip("\n")
-        path.write_text(kept + "\n" if kept else "", encoding="utf-8")
+        on = args.sprint_cmd == "on"
+        sprint.switch(folder, args.until if on else "", args.titles if on else "")
     cfg = sprint.settings(folder)
     print(f"sprint: {sprint.clock(cfg)} ({path})" if cfg else f"sprint: off ({path})")
     return 0
@@ -252,12 +247,42 @@ def cmd_order(args) -> int:
     if args.order_cmd == "list":
         print("\n".join(orders.one_line(o) for o in orders.read(cwd, transcript)["orders"][-60:]) or "no orders")
         return 0
-    if args.number is None:
+    if args.order_cmd == "mark":
+        if len(args.words) < 2 or args.words[0] not in orders.MARKS:
+            print('order mark needs a kind and the words: mark demand|question|deadline|none "words"', file=sys.stderr)
+            return 2
+        data = {"session_id": sid, "cwd": cwd, "transcript_path": transcript}
+        said = orders.mark(data, args.words[0], " ".join(args.words[1:]))
+        print(said)
+        return 0 if said.startswith("order #") else 2
+    if len(args.words) != 1 or not args.words[0].lstrip("#").isdigit():
         print(f"order {args.order_cmd} needs the order number", file=sys.stderr)
         return 2
-    said = orders.claim(cwd, args.number, args.order_cmd, args.proof, sid, transcript)
+    number = int(args.words[0].lstrip("#"))
+    said = orders.claim(cwd, number, args.order_cmd, args.proof, sid, transcript)
     print(said)
-    return 0 if said.startswith(f"order #{args.number}: ") else 2
+    return 0 if said.startswith(f"order #{number}: ") else 2
+
+
+def cmd_ledger(args) -> int:
+    import book
+    import history
+    sid, _ = session_ctx(args)
+    data = {"session_id": sid, "cwd": os.getcwd(), "transcript_path": history.transcript_of(sid)}
+    if args.ledger_cmd == "show":
+        text = history.show(data["cwd"], data["transcript_path"], int(args.words[0])) if args.words else ""
+        print(text or "no such ledger row")
+        return 0 if text else 2
+    if args.ledger_cmd == "path":
+        print(book.render(data))
+        return 0
+    if len(args.words) < 1:
+        print('ledger add needs a kind and a line: ledger add decision "<line>" --quote "<words>"', file=sys.stderr)
+        return 2
+    said = book.add_item(data, args.words[0], " ".join(args.words[1:]), args.quote, args.why, args.evidence,
+                         args.status, args.replaces, args.at, args.full_force)
+    print(f"ledger: added {said}" if said[:2] in [f"{k}-" for k in book.KINDS.values()] else f"ledger: {said}")
+    return 0 if said[:2] in [f"{k}-" for k in book.KINDS.values()] else 2
 
 
 def cmd_risk(args) -> int:
@@ -339,10 +364,21 @@ def main(argv=None) -> int:
     p.add_argument("--titles", default="", help="regular expression for the session titles that must not idle")
     p.set_defaults(func=cmd_sprint)
     p = with_session(sub.add_parser("order", help="the user's orders of this project"))
-    p.add_argument("order_cmd", choices=("list", "done", "answered", "talk", "dropped"))
-    p.add_argument("number", type=int, nargs="?")
+    p.add_argument("order_cmd", choices=("list", "mark", "done", "dropped"))
+    p.add_argument("words", nargs="*", help="the order number, or for mark: the kind and words of the message")
     p.add_argument("--proof", default="", help="words copied from the evidence")
     p.set_defaults(func=cmd_order)
+    p = with_session(sub.add_parser("ledger", help="the linked ledger of this project"))
+    p.add_argument("ledger_cmd", choices=("add", "show", "path"))
+    p.add_argument("words", nargs="*", help="add: the kind and the line; show: the row number")
+    p.add_argument("--quote", default="", help="words the user typed or answered")
+    p.add_argument("--why", default="")
+    p.add_argument("--evidence", action="append", default=[], help="path[:line], commit or #PR")
+    p.add_argument("--status", default="", help="for a thread: merged #N, open PR #N, in flight <branch>, ...")
+    p.add_argument("--replaces", default="", help="the item number this one replaces")
+    p.add_argument("--at", default="", help='for a schedule line: "2026-12-29 19:30"')
+    p.add_argument("--full-force", action="store_true", help="for a schedule line: switch sprint mode on until --at")
+    p.set_defaults(func=cmd_ledger)
     p = sub.add_parser("risk", help="print the blast radius of one call")
     p.add_argument("--tool", default="Bash")
     p.add_argument("--command")

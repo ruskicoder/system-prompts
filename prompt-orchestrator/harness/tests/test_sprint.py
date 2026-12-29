@@ -8,6 +8,8 @@ import unittest
 
 from gov import SCRIPTS, Gov, h
 
+import book
+import orders
 import sprint
 
 PLAN = {"items": [{"content": "run the panel checks", "status": "in_progress"},
@@ -82,23 +84,39 @@ class Sprint(Gov):
         self.old_transcript()
         self.assertNotIn("harness ask", self.stop("Half done. Shall I go on?").get("reason", ""))
 
-    def test_an_end_with_open_steps_is_refused_once(self):
+    def demand(self, status="open"):
+        h.write_json(orders.path_of(str(self.repo), self.transcript), {"since": 1, "next": 2, "orders": [
+            {"id": 1, "at": time.time(), "sid": self.sid, "text": "install release 3", "status": status}]})
+
+    def orchestrator(self):
         self.working()
+        self.gate("mcp__ccd_session__start_session", {"title": "Team lead D2"})
+
+    def test_the_users_open_demand_refuses_the_orchestrator_once(self):
+        self.orchestrator()
+        self.demand()
         reason = self.stop().get("reason", "")
-        self.assertIn("harness sprint", reason)
-        self.assertIn("run the panel checks; write the pages", reason)
+        self.assertIn("O-1 install release 3", reason)
+        self.assertIn("A team idea is a proposal", reason)
         self.assertNotIn("harness sprint", self.stop(active=True).get("reason", ""))
 
-    def test_wrap_up_closes_the_list_so_the_end_is_not_refused(self):
-        self.working()
-        self.gate(WRAP, {"recap": "Both checks ran."})
+    def test_steps_a_session_wrote_itself_refuse_nothing(self):
+        self.orchestrator()
         self.assertNotIn("harness sprint", self.stop().get("reason", ""))
-        self.assertIn("harness sprint wake", self.wake())
+        self.demand(status="done")
+        self.assertNotIn("harness sprint", self.stop().get("reason", ""))
 
-    def test_a_blocked_wrap_up_leaves_the_steps_open(self):
+    def test_a_team_lead_is_not_refused_for_the_users_demands(self):
         self.working()
-        self.gate(WRAP, {"recap": "Waiting for the key.", "blocked": True})
-        self.assertIn("run the panel checks", self.stop().get("reason", ""))
+        self.demand()
+        self.assertNotIn("harness sprint", self.stop().get("reason", ""))
+
+    def test_a_near_deadline_refuses_the_orchestrator(self):
+        self.orchestrator()
+        self.addCleanup(setattr, book, "schedule", book.schedule)
+        book.schedule = lambda found: [{"due": time.time() + 3600, "text": "Install window"}]
+        # the hook code runs in this process, so the replaced function is the one it calls
+        self.assertIn("Install window", sprint.stop_reason(self.ctx(), self.payload("Stop")))
 
     def test_a_session_message_keeps_the_pause_the_user_set(self):
         self.working()
@@ -107,9 +125,9 @@ class Sprint(Gov):
         self.assertEqual("", self.wake())
 
     def test_session_messages_do_not_repeat_the_full_order(self):
-        self.assertIn("End no turn", self.prompt(REPORT))
+        self.assertIn("A team idea is a proposal", self.prompt(REPORT))
         self.assertNotIn("harness sprint", self.prompt(REPORT))
-        self.assertIn("End no turn", self.prompt("go on"))
+        self.assertIn("A team idea is a proposal", self.prompt("go on"))
 
     def test_no_audit_table_in_a_sprint(self):
         self.working()
@@ -124,7 +142,7 @@ class Sprint(Gov):
         message = self.wake()
         self.assertIn("harness sprint wake", message)
         self.assertIn("min left", message)
-        self.assertIn("run the panel checks", message)
+        self.assertIn("traces to the user", message)
         self.assertIn("sprint stand-down --session s1", message)
 
     def test_a_finished_task_list_is_still_woken(self):
