@@ -98,7 +98,12 @@ def app_dirs() -> list[str]:
 
 def app_titles() -> dict[str, str]:
     """Claude session id -> title, for the sessions the app has not archived."""
-    out = {}
+    return {found["cliSessionId"]: str(found.get("title") or "") for found in app_sessions()}
+
+
+def app_sessions() -> list[dict]:
+    """The app's records of the sessions that are not archived."""
+    out = []
     for base in app_dirs():
         for name in glob.glob(os.path.join(base, "claude-code-sessions", "**", "local_*.json"), recursive=True):
             try:
@@ -107,7 +112,7 @@ def app_titles() -> dict[str, str]:
             except (OSError, ValueError):
                 continue
             if found.get("cliSessionId") and not found.get("isArchived"):
-                out[found["cliSessionId"]] = str(found.get("title") or "")
+                out.append(found)
     return out
 
 

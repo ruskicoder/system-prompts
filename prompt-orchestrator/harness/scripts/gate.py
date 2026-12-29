@@ -210,10 +210,12 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict | None:
     ctx.session.setdefault("home", os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd"))
     if carries_phrase(tool, tool_input):
         if tool == START_TOOL:
-            return {"updatedInput": defused(tool_input)}
+            clean = defused(tool_input)
+            filled, note = rotation.successor(ctx, data, clean)
+            return {"updatedInput": filled or clean, **({"additionalContext": note} if note else {})}
         return answer("deny", "harness: only the user types the AFK, intent and bypass phrases. Remove the "
                               "phrase, or ask the user to type it in their own session.")
-    context = ""
+    context, filled = "", None
     if not data.get("agent_id"):
         ctx.session["cwd"] = data.get("cwd")
         ctx.session["transcript"] = data.get("transcript_path")
@@ -226,10 +228,16 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict | None:
         if refusal:
             return answer("deny", refusal)
         context = "\n".join(part for part in (context, clock) if part)
+        if tool == START_TOOL:
+            with contextlib.suppress(Exception):  # the model choice never costs the gate its answer
+                filled, note = rotation.successor(ctx, data, tool_input)
+                context = "\n".join(part for part in (context, note) if part)
     found = risk_gate(ctx, data, tool, tool_input)
     if context:
         notes = [context, (found or {}).get("additionalContext")]
         found = {**(found or {}), "additionalContext": "\n".join(n for n in notes if n)}
+    if filled and (found or {}).get("permissionDecision") != "deny":
+        found = {**(found or {}), "updatedInput": filled}
     return found
 
 

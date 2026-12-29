@@ -4,14 +4,17 @@
     until = "2026-12-29 23:59"          # local time; the sprint ends here
     wake_minutes = 10                   # idle minutes before a working session is woken
     titles = "orchestrator [0-9]+|Team lead"   # optional: the session titles that must not idle
+    leads = "team lead"                 # optional: the titles of the sessions that do the work
     questions = "ignore/sprint-questions.md"
 
 While the deadline is ahead, the hooks of a session in the project do the following.
 - Give the time and the time left with each message, and every `wake_minutes` during tool work.
 - Refuse a question dialog, unless the last message holds "ask me". Questions go to the list file.
-- Refuse the end of a turn once while the task list has open steps.
+- Refuse the orchestrator's turn end once while the user's work is open and a team lead sits idle, or no team
+  lead exists. The hook reads the state of each lead from the lead's transcript, not from the model's claim.
 - Wake an idle working session after `wake_minutes` (`sprint.py wake`, a Stop hook with asyncRewake).
-A session that handed over, or has nothing left, runs `harnessctl.py sprint stand-down`.
+A session that handed over, or has nothing left, runs `harnessctl.py sprint stand-down`. The orchestrator
+releases a team lead with `sprint stand-down --session <id>`.
 """
 from __future__ import annotations
 
@@ -31,6 +34,11 @@ ASK_ME_RE = re.compile(r"\bask me\b", re.I)
 # A reply row can reach the transcript a little after the Stop hooks start.
 SETTLE_SECONDS = 20
 NEAR_HOURS = 2
+DEFAULT_LEADS = "team lead"
+IDLE_SECONDS = 10 * 60
+# A background command with no finish note counts as running for this long, so a lost note cannot hide a lead.
+BACKGROUND_SECONDS = 6 * 3600
+DONE_RE = re.compile(r"<tool-use-id>([A-Za-z0-9_-]+)</tool-use-id>")
 SOURCE_RULE = ("Work only on what traces to the user's words, a decision or an acceptance row. A team idea is a "
                "proposal for the user, not a task. A team lead with no traced work stands down.")
 
@@ -75,6 +83,7 @@ def settings(cwd, now: float | None = None) -> dict | None:
             "wake_minutes": number("wake_minutes", DEFAULT_WAKE, 2, 55),
             "max_empty_wakes": int(number("max_empty_wakes", DEFAULT_EMPTY, 1, 100)),
             "titles": str(table.get("titles") or ""),
+            "leads": str(table.get("leads") or DEFAULT_LEADS),
             "questions": str(root / str(table.get("questions") or DEFAULT_QUESTIONS))}
 
 
@@ -142,6 +151,87 @@ def enrolled(ctx: ledger.Ctx, data: dict, cfg: dict) -> bool:
         except re.error:
             print(f"{h.MARKER}: [sprint] titles is not a regular expression", file=sys.stderr)
     return bool(ctx.scope.get("focus", {}).get("plan"))
+
+
+# ---------------------------------------------------------------- the team leads
+
+def is_lead(title: str, cfg: dict) -> bool:
+    try:
+        return bool(re.search(cfg["leads"], title, re.I))
+    except re.error:
+        print(f"{h.MARKER}: [sprint] leads is not a regular expression", file=sys.stderr)
+        return bool(re.search(DEFAULT_LEADS, title, re.I))
+
+
+def idle_minutes(transcript, now: float) -> int | None:
+    """Minutes a session has sat idle, or None while the session works. A session works while its turn is open
+    and recent, or while a background command has sent no finish note."""
+    import history
+    import rotation
+    try:
+        lines, _ = rotation.tail_lines(transcript, 1024 * 1024)
+    except (OSError, TypeError):
+        return None
+    last, closed, running = 0.0, True, {}
+    for row in reversed(list(rotation.entries(lines))):  # oldest first
+        kind = row.get("type")
+        if kind in ("user", "attachment"):
+            for done in DONE_RE.findall(json.dumps(row)):
+                running.pop(done, None)
+        if kind not in ("user", "assistant") or row.get("isSidechain"):
+            continue
+        at = history.stamp(row.get("timestamp"))
+        if not at:
+            continue
+        message = row.get("message") or {}
+        last, closed = at, kind == "assistant" and message.get("stop_reason") in ("end_turn", "stop_sequence")
+        content = message.get("content")
+        for block in content if kind == "assistant" and isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                given = block.get("input") or {}
+                if given.get("run_in_background") is True or block.get("name") == "Monitor":
+                    running[block.get("id")] = at
+    if not last or any(now - at < BACKGROUND_SECONDS for at in running.values()):
+        return None
+    if now - last < IDLE_SECONDS:
+        return None
+    return int((now - last) // 60)
+
+
+def team(data: dict, cfg: dict, now: float | None = None) -> list[dict]:
+    """The team leads of this project: the newest of each title line, not archived and not released. A lead
+    "D5" replaces a lead "D4" of the same name."""
+    import history
+    now = now or time.time()
+    mine = history.project(data.get("cwd"), data.get("transcript_path"))
+    newest: dict[str, dict] = {}
+    for found in history.app_sessions():
+        sid, title = found["cliSessionId"], str(found.get("title") or "")
+        if sid == data.get("session_id") or not is_lead(title, cfg):
+            continue
+        transcript = history.transcript_of(sid)
+        if not transcript or history.folder_of(transcript) != mine:
+            continue
+        line = re.sub(r"\b([A-Z])\d+\b", r"\1", title)
+        made = (found.get("createdAt") or 0, found.get("lastActivityAt") or 0)
+        if line not in newest or made > newest[line]["made"]:
+            newest[line] = {"sid": sid, "title": title, "transcript": transcript, "made": made}
+    return [{**lead, "idle": idle_minutes(lead["transcript"], now)} for lead in newest.values()
+            if not ledger.Ctx(lead["sid"]).session.get("sprint", {}).get("stood_down")]
+
+
+def team_note(data: dict, cfg: dict) -> str | None:
+    """What the orchestrator must do about the team, or None when each lead is at work."""
+    leads = team(data, cfg)
+    if not leads:
+        return "No team lead is running. Start one for the next item, or do the item now."
+    idle = [lead for lead in leads if lead["idle"] is not None]
+    if not idle:
+        return None
+    named = "; ".join(f"{focus.clip(lead['title'], 60)}, idle {lead['idle']} min, session {lead['sid']}"
+                      for lead in sorted(idle, key=lambda x: -x["idle"])[:6])
+    return (f"Idle team leads: {named}. Give each a task that traces to the user's words, or release the lead with "
+            f"`{h.ctl()} sprint stand-down --session <session>`.")
 
 
 # ---------------------------------------------------------------- what the other hooks call
@@ -213,16 +303,18 @@ def user_work(ctx: ledger.Ctx, data: dict) -> list[str]:
 
 
 def stop_reason(ctx: ledger.Ctx, data: dict) -> str:
-    """The one refusal of an orchestrator's turn end while the user's own work waits."""
+    """The one refusal of an orchestrator's turn end while the user's work is open and the team sits idle."""
     cfg = settings(data.get("cwd"))
     if not cfg or data.get("stop_hook_active") or not enrolled(ctx, data, cfg):
         return ""
     waiting = user_work(ctx, data)
-    if not waiting:
+    if not waiting or is_lead(title_of(data.get("transcript_path")), cfg):
         return ""
-    return (f"harness sprint: {clock(cfg)}. The user's open work: {'; '.join(waiting[:5])}. Do the next item that "
-            f"waits on nothing now. {SOURCE_RULE} If each item waits on the user or on a running job, say so in one "
-            "line and end the turn.")
+    state = team_note(data, cfg)
+    if state is None:
+        return ""
+    return (f"harness sprint: {clock(cfg)}. The user's open work: {'; '.join(waiting[:5])}. {state} {SOURCE_RULE} "
+            f"A standing rule in the list is no task: run `{h.ctl()} order rule N`.")
 
 
 # ---------------------------------------------------------------- the wake hook
@@ -276,9 +368,12 @@ def wake(data: dict, sleep=time.sleep) -> str:
             return ""
         state["empty"] = state.get("empty", 0) + 1
         ctx.save()
-        waiting = "; ".join(user_work(ctx, data)[:5]) or "none recorded for this session"
+        found = user_work(ctx, data)
+    waiting = "; ".join(found[:5]) or "none recorded for this session"
+    state = team_note(data, cfg) if found and not is_lead(title_of(data.get("transcript_path")), cfg) else None
     return (f"harness sprint wake, the user's standing order in {cfg['root'] / '.harness.toml'}: idle for "
             f"{cfg['wake_minutes']:g} minutes. {clock(cfg)}. The user's open work: {waiting}. "
+            f"{state + ' ' if state else ''}"
             f"Check the state of the work, then do the next item that waits on nothing. {SOURCE_RULE} If you handed "
             "over, are a spare, or no work of the user is left for you, run "
             f"`{h.ctl()} sprint stand-down --session {sid}` and end the turn. {question_rule(cfg)}")
