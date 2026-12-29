@@ -167,6 +167,25 @@ the plan profile, or `[rotation] orchestrator_model` from the user config. The s
 ignores a model above the starter's own, so the lower starter gets the order to switch the new session with
 `set_session_model`. The empty setting turns the choice off.
 
+## Memory and leftovers
+
+**Finished sessions.** The desktop app keeps the chat processes and their MCP servers running. The stop hook
+ends the process of a finished session, at most one look in 5 minutes. The session is finished when a newer session of
+its title has worked after the older one went quiet, when the session stood down, or after 2 idle hours. The first
+two cases wait 10 idle minutes. The chat is not archived or cleared, and a later message starts the process again.
+In-session timers of a stopped session are lost. The session with a running command or an open tool call stays up.
+During a sprint the newest orchestrator and leads stay up. Sessions started in a terminal are not touched. The
+command `harnessctl.py resources` lists the sessions, and `resources sweep` stops the finished ones at once.
+
+**Leftovers.** The session that stood down or passed the rotation point is asked once per turn end about its
+detached processes and the `/tmp` entries named in its commands. Remove the item, or run
+`harnessctl.py leftovers keep <id> --why "reason"`. The orchestrator gets the items of sessions that no longer run.
+The harness removes no item itself.
+
+**Settings.** `[resources]` in the user config takes `enabled`, `idle_minutes`, `idle_hours` and `system_gb`, the
+RAM left for the desktop and the user's programs. Above the remaining share, the start of a team lead carries a
+warning. No start is refused.
+
 ## Ledger and demands
 
 **Ledger.** In projects with more than one working session, the hooks keep `ignore/ledger/` in the project.

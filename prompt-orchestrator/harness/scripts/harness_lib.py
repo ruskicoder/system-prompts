@@ -43,6 +43,9 @@ GOVERNANCE = {
     "focus": {"enabled": True},
     "ask": {"enabled": True},
     "bypass": {"off_keeps_rotation": True},
+    # A finished session is stopped after idle_minutes, and an idle one after idle_hours. system_gb is the RAM
+    # left for the desktop and the user's programs.
+    "resources": {"enabled": True, "idle_minutes": 10, "idle_hours": 2, "system_gb": 4},
 }
 GATE_CHOICES = ("off", "on")
 
@@ -74,6 +77,7 @@ TIGHTEN = {
     "focus": {},
     "ask": {},
     "bypass": {},
+    "resources": {},
 }
 KILL_SWITCH = "PO_HARNESS_GATES"
 

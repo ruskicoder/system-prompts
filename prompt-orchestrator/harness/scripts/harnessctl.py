@@ -226,6 +226,12 @@ def cmd_sprint(args) -> int:
             ctx.session.setdefault("sprint", {})["stood_down"] = stands
             ctx.save()
         print(f"sprint: session {sid} {'stands down' if stands else 'resumes'}")
+        if stands:
+            import history
+            import resources
+            items = resources.unanswered(sid, history.transcript_of(sid))
+            if items:
+                print(f"leftovers to remove or keep with a reason: {resources.show(items)}")
         return 0
     if args.sprint_cmd in ("on", "off"):
         if args.sprint_cmd == "on" and sprint.deadline(args.until) is None:
@@ -235,6 +241,39 @@ def cmd_sprint(args) -> int:
         sprint.switch(folder, args.until if on else "", args.titles if on else "")
     cfg = sprint.settings(folder)
     print(f"sprint: {sprint.clock(cfg)} ({path})" if cfg else f"sprint: off ({path})")
+    return 0
+
+
+def cmd_resources(args) -> int:
+    import resources
+    sid = args.session or os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
+    if args.resources_cmd == "sweep":
+        stopped = resources.sweep(os.getcwd(), own=sid, force=True)
+        print("\n".join(f"stopped {r['mb']} MB, {r['why']}: {r['title']}" for r in stopped) or "nothing to stop")
+        return 0
+    rows = resources.survey(h.table("resources", os.getcwd()), own=sid)
+    for row in sorted(rows, key=lambda r: -r["mb"]):
+        print(f"{row['mb']:>6} MB  {row['why'] or 'runs':<14} {row['title']}")
+    print(f"{sum(r['mb'] for r in rows):>6} MB  in {len(rows)} sessions" if rows else "no app session found")
+    return 0
+
+
+def cmd_leftovers(args) -> int:
+    import history
+    import resources
+    sid, ledger = session_ctx(args)
+    if args.words[:1] == ["keep"]:
+        if len(args.words) != 2 or not args.why.strip():
+            print('leftovers keep needs the item id and --why "reason"', file=sys.stderr)
+            return 2
+        with h.lock(sid):
+            ctx = ledger.Ctx(sid)
+            ctx.session.setdefault("leftovers_kept", {})[args.words[1]] = args.why.strip()
+            ctx.save()
+        print(f"kept {args.words[1]}: {args.why.strip()}")
+        return 0
+    items = resources.unanswered(sid, history.transcript_of(sid))
+    print("\n".join(f"{i['id']}  {i['mb']} MB  {i['what']}" for i in items) or "nothing left behind")
     return 0
 
 
@@ -367,6 +406,13 @@ def main(argv=None) -> int:
     p.add_argument("--until", default="", help='end of the sprint, "2026-12-29 23:59"')
     p.add_argument("--titles", default="", help="regular expression for the session titles that must not idle")
     p.set_defaults(func=cmd_sprint)
+    p = with_session(sub.add_parser("resources", help="running app sessions and their memory"))
+    p.add_argument("resources_cmd", nargs="?", default="show", choices=("show", "sweep"))
+    p.set_defaults(func=cmd_resources)
+    p = with_session(sub.add_parser("leftovers", help="what a session left running or in /tmp"))
+    p.add_argument("words", nargs="*", help="nothing, or: keep <id>")
+    p.add_argument("--why", default="", help="why a kept item stays")
+    p.set_defaults(func=cmd_leftovers)
     p = with_session(sub.add_parser("order", help="the user's orders of this project"))
     p.add_argument("order_cmd", choices=("list", "mark", "rule", "done", "dropped"))
     p.add_argument("words", nargs="*", help="the order number, or for mark: the kind and words of the message")

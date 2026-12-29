@@ -22,6 +22,7 @@ import harness_lib as h
 import housekeeping
 import intent
 import ledger
+import resources
 import risk
 import rotation
 import sprint
@@ -232,6 +233,9 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict | None:
             with contextlib.suppress(Exception):  # the model choice never costs the gate its answer
                 filled, note = rotation.successor(ctx, data, tool_input)
                 context = "\n".join(part for part in (context, note) if part)
+            with contextlib.suppress(Exception):
+                if sprint.is_lead(str(tool_input.get("title") or ""), {"leads": sprint.DEFAULT_LEADS}):
+                    context = "\n".join(part for part in (context, resources.warning(data.get("cwd"))) if part)
     found = risk_gate(ctx, data, tool, tool_input)
     if context:
         notes = [context, (found or {}).get("additionalContext")]
