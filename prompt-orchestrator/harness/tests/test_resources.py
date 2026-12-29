@@ -65,6 +65,28 @@ class Memory(Gov):
         self.session(200, "asks", "Builder: gate", 180, rows=[ask])
         self.assertEqual({"asks": ""}, self.why())
 
+    def test_a_call_an_earlier_turn_lost_keeps_nothing_up(self):
+        lost = {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "t1", "name": "SendMessage", "input": {}}]}}
+        later = {"type": "user", "message": {"content": "go on"}}
+        self.session(200, "old", "Builder: gate", 180, rows=[lost, later])
+        self.assertEqual({"old": "idle 3 h"}, self.why())
+
+    def test_a_session_is_taken_over_only_by_a_newer_one_that_went_to_work(self):
+        self.records = [
+            {"cliSessionId": "o25", "title": "Orchestrator 25", "originCwd": "r", "createdAt": 1000,
+             "lastActivityAt": self.now * 1000},
+            {"cliSessionId": "o26", "title": "Orchestrator 26", "originCwd": "r", "createdAt": 2000,
+             "lastActivityAt": 2000 + 30 * 1000}]
+        self.assertFalse(resources.taken_over("o25", self.records))
+        self.records[1]["lastActivityAt"] = self.now * 1000
+        self.assertFalse(resources.taken_over("o25", self.records))  # it used no tool in the sprint
+        ctx = self.ctx("o26")
+        ctx.session["sprint"] = {"working": True}
+        ctx.save()
+        self.assertTrue(resources.taken_over("o25", self.records))
+        self.assertFalse(resources.taken_over("o26", self.records))
+
     def test_a_terminal_session_is_left_alone(self):
         self.procs[500] = proc(1, ["/usr/bin/konsole"])
         self.procs[501] = proc(500, ["/home/u/claude-code/2.1/claude"])

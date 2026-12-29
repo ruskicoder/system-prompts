@@ -344,9 +344,10 @@ def dormant(ctx: ledger.Ctx, cwd) -> bool:
 
 def wake(data: dict, sleep=time.sleep) -> str:
     """Wait out the idle time. Returns the wake message, or nothing when the session needs no wake."""
+    import resources
     sid, cwd = data.get("session_id"), data.get("cwd")
     cfg = settings(cwd)
-    if not sid or not cfg or data.get("agent_id"):
+    if not sid or not cfg or data.get("agent_id") or resources.taken_over(sid):
         return ""
     token, start = time.time_ns(), time.time()
     with h.lock(sid):
@@ -357,7 +358,7 @@ def wake(data: dict, sleep=time.sleep) -> str:
         ctx.save()
     sleep(cfg["wake_minutes"] * 60)
     cfg = settings(cwd)
-    if not cfg or busy_since(data.get("transcript_path"), start):
+    if not cfg or busy_since(data.get("transcript_path"), start) or resources.taken_over(sid):
         return ""
     with h.lock(sid):
         ctx = ledger.Ctx(sid)

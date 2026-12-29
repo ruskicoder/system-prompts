@@ -133,22 +133,41 @@ def stood_down(sid: str) -> bool:
 
 
 def waits_on_a_call(transcript) -> bool:
-    """A tool call with no result: a dialog, a permission prompt or a long tool."""
+    """A tool call of the current turn with no result: a dialog, a permission prompt or a long tool. A call an
+    earlier turn lost, for example after a stop, waits on nothing."""
     try:
         lines, _ = rotation.tail_lines(transcript, 512 * 1024)
     except (OSError, TypeError):
         return True
     open_calls = set()
     for row in reversed(list(rotation.entries(lines))):  # oldest first
-        content = (row.get("message") or {}).get("content")
-        for block in content if isinstance(content, list) else []:
-            if not isinstance(block, dict):
-                continue
+        kind, message = row.get("type"), row.get("message") or {}
+        content = message.get("content")
+        blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+        if kind == "user" and not row.get("isMeta") and not any(b.get("type") == "tool_result" for b in blocks):
+            open_calls.clear()  # a new prompt starts a new turn
+        for block in blocks:
             if block.get("type") == "tool_use":
                 open_calls.add(block.get("id"))
             elif block.get("type") == "tool_result":
                 open_calls.discard(block.get("tool_use_id"))
+        if kind == "assistant" and message.get("stop_reason") == "end_turn":
+            open_calls.clear()
     return bool(open_calls)
+
+
+def taken_over(sid: str, records: list[dict] | None = None) -> bool:
+    """Whether a newer session of this title has gone to work. A standby that only said it is ready has not."""
+    records = history.app_sessions() if records is None else records
+    record = next((r for r in records if r["cliSessionId"] == sid), None)
+    if not record:
+        return False
+    mine = (record.get("originCwd"), line_of(record.get("title", "")))
+    return any((other.get("originCwd"), line_of(other.get("title", ""))) == mine
+               and (other.get("createdAt") or 0) > (record.get("createdAt") or 0)
+               and worked(other) > (other.get("createdAt") or 0) / 1000 + 10 * 60
+               and ledger.Ctx(other["cliSessionId"]).session.get("sprint", {}).get("working")
+               for other in records)
 
 
 def kept_for_a_sprint(record: dict, sid: str) -> bool:
