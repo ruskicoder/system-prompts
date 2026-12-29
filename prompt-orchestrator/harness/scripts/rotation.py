@@ -1,13 +1,15 @@
 """Context rotation: the hooks notice the context size and tell the session to rotate. Nothing else.
 
 The session rotates the way an orchestrator does by hand. The session writes the brief and starts the
-next session with `start_session`. No hook denies, rewrites or checks that start, and the old chat
-stays as it is. A window size no hook reported is assumed from the model.
+next session with `start_session`. No hook denies or checks that start, and the old chat stays as it is.
+One field is filled in: the model the user chose for orchestrators. A window size no hook reported is
+assumed from the model.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 
 import harness_lib as h
 import ledger
@@ -117,6 +119,32 @@ def seen_tool(ctx: ledger.Ctx, tool: str, tool_input: dict) -> None:
     if tool == "mcp__ccd_session__start_session" or (
             tool in ("SendMessage", "mcp__ccd_session_mgmt__send_message") and target.startswith("local_")):
         ctx.session["coordinates"] = True
+
+
+ORCHESTRATOR_RE = re.compile(r"\borchestrator\s*\d+", re.I)
+
+
+def orchestrator_model(ctx: ledger.Ctx, cwd) -> str:
+    """The model for orchestrators: the user's setting, else the plan profile's. Empty means no choice."""
+    chosen = h.table("rotation", cwd)["orchestrator_model"]
+    if chosen != "profile":
+        return chosen
+    return str(h.resolve_profile("claude", cwd, ctx.session)[0].get("orchestrator_model", ""))
+
+
+def successor(ctx: ledger.Ctx, data: dict, tool_input: dict) -> tuple[dict | None, str]:
+    """(new input, note) for a start of an orchestrator. The app ignores a model above the starter's own at a
+    start, so a lower starter also gets the order to switch the new session."""
+    model = orchestrator_model(ctx, data.get("cwd"))
+    if not model or data.get("agent_id") or not ORCHESTRATOR_RE.search(str(tool_input.get("title") or "")):
+        return None, ""
+    filled = None if tool_input.get("context") == "fork" else {**tool_input, "model": model}
+    own = context_usage(data.get("transcript_path") or ctx.session.get("transcript"))[1]
+    if own.startswith(model):
+        return filled, ""
+    return filled, (f"[harness model: the user chose {model} for orchestrators, and the app ignores a model above "
+                    "your own at a start. After this start, call mcp__ccd_session_mgmt__set_session_model with the "
+                    f"new session id and the model {model}.]")
 
 
 def typed(prompt: str) -> bool:

@@ -3,7 +3,8 @@
 The messages come from the ledger rows that the app marks as typed. The working session marks each one by
 exact words from the message: no keyword decides what a message is, and no rewritten text enters the list.
 
-    mark demand|question|none "words from the message"
+    mark demand|rule|question|deadline|none "words from the message"
+    rule N     a listed demand that is a standing order with no end: the words go to the ledger rules
     done N --proof "words from a tool result or a session report after the message"
     dropped N --proof "words the user typed later that cancel the demand"
 
@@ -25,9 +26,10 @@ import ledger
 import rotation
 
 VERBS = ("done", "dropped")
-MARKS = ("demand", "question", "deadline", "none")
+MARKS = ("demand", "rule", "question", "deadline", "none")
 MIN_PROOF, MIN_QUOTE, ASKS, SHOW_OPEN, SHOW_SETTLED, TEXT = 8, 8, 3, 25, 20, 220
 WAKE_MINUTES, MAX_WAKES = 10, 3
+OLD_UNMARKED = 24 * 3600
 
 
 def path_of(cwd, transcript=None):
@@ -85,6 +87,11 @@ def sync(data: dict, now: float | None = None) -> dict:
         if not book.get("brought"):
             bring_over(book, cwd, transcript)
             book["brought"] = True
+        if not book.get("aged"):  # once: old messages nobody marked leave the open list, the record keeps the words
+            for old in book["orders"]:
+                if old["status"] == "unmarked" and old["at"] < (now or time.time()) - OLD_UNMARKED:
+                    old["status"] = "old"
+            book["aged"] = True
         held = {key(o["at"], o.get("message", o["text"])) for o in book["orders"]}
         for made in rows:
             if made["kind"] == "you" and made["at"] >= book["since"] and key(made["at"], made["text"]) not in held:
@@ -105,7 +112,9 @@ def how_to_mark() -> str:
     return (f"Mark with `{h.ctl()} order mark demand \"<exact words of the message>\"` (one call per request), "
             "`mark question \"<words>\"`, `mark deadline \"<words>\"` for a date or a full force order (then add "
             f"`{h.ctl()} ledger add schedule \"<what>\" --at \"YYYY-MM-DD HH:MM\" --quote \"<words>\"`, with "
-            "--full-force for full force), or `mark none \"<words>\"` when the message asks for nothing.")
+            "--full-force for full force), `mark rule \"<words>\"` for a standing order with no end, or "
+            "`mark none \"<words>\"` when the message asks for nothing. A listed demand that is a standing order "
+            f"becomes a rule with `{h.ctl()} order rule N`.")
 
 
 def listing(book: dict, typed: bool = False) -> str:
@@ -158,19 +167,41 @@ def mark(data: dict, kind: str, quote: str) -> str:
         message = best.get("message", best["text"])
         same = [o for o in book["orders"] if o.get("message", o["text"]) == message and o["at"] == best["at"]]
         waiting = next((o for o in same if o["status"] == "unmarked"), None)
-        if kind == "demand":
+        if kind in ("demand", "rule"):
             repeat = next((o for o in same if o is not waiting and o["text"] == quote), None)
-            if repeat:
+            if repeat and kind == "demand":
                 return f"order #{repeat['id']} already holds those words"
-            made = waiting or entry(book, best["at"], best["sid"], message, quote, "open")
-            made.update(text=quote, status="open", sid=sid)
+            made = repeat or waiting or entry(book, best["at"], best["sid"], message, quote, "open")
+            if made["status"] in ("unmarked", "open"):
+                made.update(text=quote, status="open", sid=sid)
         elif waiting:
             made = waiting
             made.update(status=kind, sid=sid)
         else:
             return f"order #{best['id']} is already marked"
         h.write_json(path_of(cwd, transcript), book)
-    return f"order #{made['id']}: {kind}"
+    return as_rule(data, made["id"]) if kind == "rule" else f"order #{made['id']}: {kind}"
+
+
+def as_rule(data: dict, number: int) -> str:
+    """Move a listed message to the ledger's rules. A rule never finishes, so the open list holds no rule."""
+    import book as ledger_book
+    cwd, transcript, sid = data.get("cwd"), data.get("transcript_path"), data.get("session_id")
+    order = next((o for o in read(cwd, transcript)["orders"] if o["id"] == number), None)
+    if not order:
+        return f"no order #{number}"
+    if order["status"] not in ("open", "unmarked"):
+        return f"order #{number} is already {order['status']}"
+    said = ledger_book.add_item(data, "rule", "", quote=order["text"])
+    if not said.startswith("R-"):
+        return f"order #{number} stays listed: {said}"
+    with locked(cwd, transcript):
+        book = read(cwd, transcript)
+        for held in book["orders"]:
+            if held["id"] == number:
+                held.update(status="rule", sid=sid, proof=said, claim=None)
+        h.write_json(path_of(cwd, transcript), book)
+    return f"order #{number}: rule {said}"
 
 
 # ---------------------------------------------------------------- closing and proof

@@ -15,7 +15,7 @@
     harnessctl.py park --question TEXT [--action TEXT] [--session ID]
     harnessctl.py parked [--session ID]
     harnessctl.py risk --tool Bash --command CMD | --tool Write --file PATH [--cwd DIR]
-    harnessctl.py order list | mark demand|question|none WORDS | done N --proof TEXT | dropped N --proof TEXT
+    harnessctl.py order list | mark demand|rule|question|none WORDS | rule N | done N --proof TEXT | dropped N --proof TEXT
     harnessctl.py ledger add KIND LINE [--quote W] [--evidence REF] [--status S] | show N | path
 
 `set-profile` re-renders the installed Claude or Codex agents for the new profile, so agent
@@ -249,17 +249,21 @@ def cmd_order(args) -> int:
         return 0
     if args.order_cmd == "mark":
         if len(args.words) < 2 or args.words[0] not in orders.MARKS:
-            print('order mark needs a kind and the words: mark demand|question|deadline|none "words"', file=sys.stderr)
+            print('order mark needs a kind and the words: mark demand|rule|question|deadline|none "words"',
+                  file=sys.stderr)
             return 2
         data = {"session_id": sid, "cwd": cwd, "transcript_path": transcript}
         said = orders.mark(data, args.words[0], " ".join(args.words[1:]))
         print(said)
-        return 0 if said.startswith("order #") else 2
+        return 0 if said.startswith("order #") and "stays listed" not in said else 2
     if len(args.words) != 1 or not args.words[0].lstrip("#").isdigit():
         print(f"order {args.order_cmd} needs the order number", file=sys.stderr)
         return 2
     number = int(args.words[0].lstrip("#"))
-    said = orders.claim(cwd, number, args.order_cmd, args.proof, sid, transcript)
+    if args.order_cmd == "rule":
+        said = orders.as_rule({"session_id": sid, "cwd": cwd, "transcript_path": transcript}, number)
+    else:
+        said = orders.claim(cwd, number, args.order_cmd, args.proof, sid, transcript)
     print(said)
     return 0 if said.startswith(f"order #{number}: ") else 2
 
@@ -364,7 +368,7 @@ def main(argv=None) -> int:
     p.add_argument("--titles", default="", help="regular expression for the session titles that must not idle")
     p.set_defaults(func=cmd_sprint)
     p = with_session(sub.add_parser("order", help="the user's orders of this project"))
-    p.add_argument("order_cmd", choices=("list", "mark", "done", "dropped"))
+    p.add_argument("order_cmd", choices=("list", "mark", "rule", "done", "dropped"))
     p.add_argument("words", nargs="*", help="the order number, or for mark: the kind and words of the message")
     p.add_argument("--proof", default="", help="words copied from the evidence")
     p.set_defaults(func=cmd_order)

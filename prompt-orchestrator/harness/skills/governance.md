@@ -140,10 +140,15 @@ While the deadline is ahead, the hooks do the following.
 
 1. Give the time and the time left with the user's messages, and at `wake_minutes` intervals during tool work.
    Messages from other sessions get the time only, and get no line after the user said "stop".
-2. Refuse the end of the orchestrator's turn once while the user's own work waits. Waiting work is an open
-   demand, or a deadline that is overdue or less than 2 hours away. Steps and ideas a session wrote itself do not
-   count, and a team lead is not refused. Tasks given to another session name their source with `Source:`, and
-   ideas only the team raised are filed with `ledger add proposal` instead of assigned.
+2. Refuse the end of the orchestrator's turn once while the user's own work is open and the team sits idle.
+   Open work is an open demand, or a deadline that is overdue or less than 2 hours away. Steps and ideas a
+   session wrote itself do not count, and a team lead is not refused. The team sits idle when a lead has been
+   idle for 10 minutes, or no lead exists. The hook reads the state from the lead's transcript. The lead works
+   while the turn is open with a line in the last 10 minutes, or while a background command has sent no finish
+   note. The lead that waits for a timer or for the user counts as idle. Give an idle lead traced work, or release
+   the lead with `sprint stand-down --session <id>`. The newest lead of a title replaces the older one. Tasks
+   given to another session name their source with `Source:`, and ideas only the team raised are filed with
+   `ledger add proposal` instead of assigned.
 3. Wake an idle working session after `wake_minutes`. Spare sessions that used no tool are left alone.
 4. Refuse a question dialog, unless the user's last message holds "ask me".
 5. Skip the decision audit table. The log stays on disk.
@@ -156,6 +161,11 @@ message gives the full command with the session id. `sprint off` ends the sprint
 
 **Limits.** After 6 wakes without tool work, the wakes of that session stop until the next message or tool
 call. At the Dormant mark no session is woken. The words "stop" from the user pause the wakes of that session.
+
+**Model.** When a session starts an orchestrator (a title like `Orchestrator 16`), the hook fills in the model of
+the plan profile, or `[rotation] orchestrator_model` from the user config. The start is not refused. The app
+ignores a model above the starter's own, so the lower starter gets the order to switch the new session with
+`set_session_model`. The empty setting turns the choice off.
 
 ## Ledger and demands
 
@@ -178,8 +188,10 @@ request has no line. The layout follows the `recall` and `show-me-your-work` ski
 (MIT, Lauren Tan).
 
 **Marks.** In projects with more than one working session, a typed message stays `unmarked` until the session
-runs `harnessctl.py order mark demand|question|deadline|none "<words>"` with exact words from the message. Keyword matching
-is not used. The turn end asks for a missing mark at most 3 times. Questions are answered when the turn ends.
+runs `harnessctl.py order mark demand|rule|question|deadline|none "<words>"` with exact words from the message. Keyword
+matching is not used. The turn end asks for a missing mark at most 3 times. Questions are answered when the turn ends.
+The standing order with no end is a rule, and the open list holds no rule. `mark rule` or `order rule N` moves the
+words to the ledger rules. Once, unmarked messages older than 24 hours leave the open list.
 The stop hooks ask for no dialog on a turn the user did not start, and "nothing wakes me" from the user ends the
 order wakes.
 

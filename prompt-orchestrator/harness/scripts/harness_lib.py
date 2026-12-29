@@ -35,7 +35,8 @@ DEFAULT_MODES = {"surplus_pace": -15, "conserve": 80, "lean": 90, "dormant": 95,
 DEFAULT_FANOUT = {"surplus": 6, "normal": 4, "conserve": 2, "lean": 2, "dormant": 0}
 # Governance tables. The user config overrides these defaults. A repo `.harness.toml` may only tighten them.
 GOVERNANCE = {
-    "rotation": {"enabled": True, "warn_pcts": [55, 60], "block_pct": 65, "budget_tokens": 0, "dir": ""},
+    "rotation": {"enabled": True, "warn_pcts": [55, 60], "block_pct": 65, "budget_tokens": 0, "dir": "",
+                 "orchestrator_model": "profile"},  # "profile" takes the plan profile's key, "" means no choice
     "risk": {"mode": "enforce", "unknown_bash_tier": 2, "rules": []},
     "intent": {"mode": "enforce", "max_scope_entries": 8, "affirmatives": []},
     "afk": {"max_hours": 12, "clarify_tier": "lead", "clarify_frontier": False, "clarify_max_runs": 3},
