@@ -7,6 +7,7 @@ assumed from the model.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -18,6 +19,7 @@ CEILING_PCT = 75
 HAIKU_WINDOW, DEFAULT_WINDOW = 200_000, 1_000_000  # assumed when no hook, cache or budget names one
 REPEAT_STEP = 5  # percentage points between two notices past the rotation point
 STANDBY_PCT = 30  # from here a coordinating session is told to keep an idle successor ready
+LEAD_PCT = 50  # from here a team lead gets a waiting successor on the user's next message
 TAIL_SIZES = (512 * 1024, 4 * 1024 * 1024, 16 * 1024 * 1024)
 HOW = ("Rotate now, without asking. Hand over the way an orchestrator does by hand. First, write a handover file in "
        "your shared notes folder, or in the ignored folder of the project. Put in the file the user's state, the "
@@ -154,6 +156,32 @@ def typed(prompt: str) -> bool:
         return False
     return bool(h.own_words(prompt).strip())
 
+def lead_standbys(data: dict, cfg: dict) -> str:
+    """For an orchestrator on a typed message: the team leads near rotation that have no waiting successor.
+    A lead gets no typed turn of its own, and the app starts a session on no other turn."""
+    import history
+    import resources
+    import sprint
+    if "orchestrator" not in sprint.title_of(data.get("transcript_path")).lower():
+        return ""
+    found = sprint.settings(data.get("cwd")) or {"leads": sprint.DEFAULT_LEADS}
+    spares = {resources.line_of(r.get("title", "")) for r in history.app_sessions() if resources.waiting_standby(r)}
+    near = []
+    for lead in sprint.team(data, found):
+        tokens, model = context_usage(lead["transcript"])
+        if not tokens or resources.line_of(lead["title"]) in spares:
+            continue
+        pct = 100 * tokens / window_size(ledger.Ctx(lead["sid"]), {}, cfg, model)
+        if pct >= LEAD_PCT:
+            near.append(f"{lead['title']} ({pct:.0f}%)")
+    if not near:
+        return ""
+    return (f"[harness rotation: these team leads are past {LEAD_PCT}% of their window and have no waiting "
+            f"successor: {'; '.join(near)}. The user typed this message, so start one for each now with "
+            "start_session, titled with the lead's next name and \"(standby)\". The brief says to reply ready and "
+            "wait for the handover. Then tell each lead the successor's id.]")
+
+
 def levels(cfg: dict) -> tuple[list, float]:
     """Warning percentages and the rotation point."""
     point = cfg["block_pct"] if cfg["block_pct"] > 0 else h.GOVERNANCE["rotation"]["block_pct"]
@@ -181,6 +209,9 @@ def notice(ctx: ledger.Ctx, data: dict, cfg: dict, where: str) -> str:
         rot[where] = pct
         return f"[harness rotation: {size}, past the rotation point of {point:.0f}%. {HOW}]"
     standby = STANDBY if lead and pct >= STANDBY_PCT else ""
+    if lead:
+        with contextlib.suppress(Exception):  # the team list never costs the session its own notice
+            standby = "\n".join(part for part in (standby, lead_standbys(data, cfg)) if part)
     if pct < (warns[0] if warns else point):
         rot.clear()
         return standby

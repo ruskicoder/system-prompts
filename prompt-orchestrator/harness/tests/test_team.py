@@ -87,6 +87,31 @@ class Team(Gov):
         self.assertEqual(0, self.ctl("sprint", "stand-down", sid="lead1").returncode)
         self.assertEqual("", self.refusal())
 
+    def test_a_new_message_ends_a_stand_down(self):
+        self.lead("lead1", "Team lead B1: panel", [said(time.time() - 1800)])
+        self.assertEqual(0, self.ctl("sprint", "stand-down", sid="lead1").returncode)
+        self.assertIn("No team lead is running", self.refusal())
+        self.prompt('<cross-session-message from="local_1">next task</cross-session-message>', sid="lead1")
+        self.assertNotIn("stood_down", self.ctx("lead1").session.get("sprint", {}))
+
+    def test_a_waiting_standby_hides_no_working_lead(self):
+        now = time.time()
+        self.lead("lead1", "Team lead B1: panel", [said(now - 30, "tool_use")])
+        self.lead("spare", "Team lead B2: panel (standby)", [said(now - 1800)], created=int((now - 1900) * 1000))
+        app = self.home / ".config" / "Claude" / "claude-code-sessions" / "a" / "b" / "local_spare.json"
+        record = json.loads(app.read_text())
+        app.write_text(json.dumps({**record, "lastActivityAt": int((now - 1800) * 1000)}))
+        self.assertEqual("", self.refusal())
+
+    def test_a_typed_message_lists_the_leads_near_rotation(self):
+        import rotation
+        full = said(time.time())
+        full["message"].update(model="claude-opus-5-6", usage={"input_tokens": 600_000})
+        self.lead("lead1", "Team lead B1: panel", [full])
+        self.write_transcript(20_000, extra=[{"type": "custom-title", "customTitle": "Orchestrator 4"}])
+        data = {"cwd": str(self.repo), "transcript_path": str(self.transcript), "session_id": "s1"}
+        self.assertIn("Team lead B1: panel (60%)", rotation.lead_standbys(data, h.table("rotation", str(self.repo))))
+
 
 class Rules(Gov):
     def setUp(self):

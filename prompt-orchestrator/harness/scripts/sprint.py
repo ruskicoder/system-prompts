@@ -202,12 +202,13 @@ def team(data: dict, cfg: dict, now: float | None = None) -> list[dict]:
     """The team leads of this project: the newest of each title line, not archived and not released. A lead
     "D5" replaces a lead "D4" of the same name."""
     import history
+    import resources
     now = now or time.time()
     mine = history.project(data.get("cwd"), data.get("transcript_path"))
     newest: dict[str, dict] = {}
     for found in history.app_sessions():
         sid, title = found["cliSessionId"], str(found.get("title") or "")
-        if sid == data.get("session_id") or not is_lead(title, cfg):
+        if sid == data.get("session_id") or not is_lead(title, cfg) or resources.waiting_standby(found):
             continue
         transcript = history.transcript_of(sid)
         if not transcript or history.folder_of(transcript) != mine:
@@ -252,14 +253,23 @@ def on_tool(ctx: ledger.Ctx, data: dict, tool: str) -> tuple[str, str]:
     return "", f"[harness sprint: {clock(cfg, now)}.]"
 
 
+def end_stand_down(sid: str) -> None:
+    with h.lock(sid):
+        ctx = ledger.Ctx(sid)
+        if ctx.session.get("sprint", {}).pop("stood_down", None):
+            ctx.save()
+
+
 def on_prompt(sid: str, data: dict, prompt: str) -> str:
     """The sprint order with the user's messages. A message from a session or a task changes nothing the
-    user set, and gets the time only."""
+    user set, and gets the time only. A message from the user or another session ends a stand-down."""
+    import rotation
+    if sid and (rotation.typed(prompt) or "<cross-session-message" in prompt):
+        end_stand_down(sid)
     cfg = settings(data.get("cwd"))
     if not cfg or not sid:
         return ""
     import ask
-    import rotation
     typed, now = rotation.typed(prompt), time.time()
     with h.lock(sid):
         ctx = ledger.Ctx(sid)
