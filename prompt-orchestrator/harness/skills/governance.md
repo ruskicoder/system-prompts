@@ -164,8 +164,8 @@ call. At the Dormant mark no session is woken. The words "stop" from the user pa
 
 **Model.** When a session starts an orchestrator (a title like `Orchestrator 16`), the hook fills in the model of
 the plan profile, or `[rotation] orchestrator_model` from the user config. The start is not refused. The app
-ignores a model above the starter's own, so a lower starter gets the order to switch the new session with
-`set_session_model`. An empty setting turns the choice off.
+ignores a model above the starter's own, so the lower starter gets the order to switch the new session with
+`set_session_model`. The empty setting turns the choice off.
 
 ## Ledger and demands
 
