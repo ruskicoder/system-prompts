@@ -17,6 +17,7 @@ import focus
 import harness_lib as h
 import intent
 import ledger
+import resources
 import rotation
 import sprint
 
@@ -134,10 +135,15 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict:
     with contextlib.suppress(Exception):  # the focus push never costs the other reasons
         if h.table("focus", cwd)["enabled"] and not push and not question and not drive:
             nudge = focus.stop_reason(ctx.scope, ctx.session.get("focus_turn", {}), data)
+    held = ""
+    with contextlib.suppress(Exception):  # the memory check never costs the other reasons
+        held = resources.stop_reason(ctx, data)
+        if "orchestrator" in sprint.title_of(data.get("transcript_path")).lower():
+            held = "\n".join(part for part in (held, resources.orphan_note(ctx, data)) if part)
     out = {}
-    if push or drive or reason or nudge or question:
+    if push or drive or reason or nudge or question or held:
         out = {"decision": "block",
-               "reason": "\n\n".join(part for part in (push, drive, reason, nudge, question) if part)}
+               "reason": "\n\n".join(part for part in (push, drive, reason, held, nudge, question) if part)}
     if message:
         out["systemMessage"] = message
     return out
@@ -156,6 +162,8 @@ def main() -> int:
         ctx.save()
     if out:
         print(json.dumps(out))
+    with contextlib.suppress(Exception):  # stopping a finished session never costs this one its answer
+        resources.sweep(data.get("cwd"), own=sid)
     return 0
 
 
