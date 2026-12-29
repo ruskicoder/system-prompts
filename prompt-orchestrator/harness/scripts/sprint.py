@@ -31,6 +31,8 @@ ASK_ME_RE = re.compile(r"\bask me\b", re.I)
 # A reply row can reach the transcript a little after the Stop hooks start.
 SETTLE_SECONDS = 20
 NEAR_HOURS = 2
+SOURCE_RULE = ("Work only on what traces to the user's words, a decision or an acceptance row. A team idea is a "
+               "proposal for the user, not a task. A team lead with no traced work stands down.")
 
 
 # ---------------------------------------------------------------- the project file
@@ -123,11 +125,10 @@ def title_of(transcript) -> str:
 
 
 def open_steps(ctx: ledger.Ctx) -> list[str]:
-    """The steps the session has not marked done. The closing summary ticks the list for the app only."""
-    plan = ctx.scope.get("focus", {}).get("plan", [])
-    left = [i for i in plan if i["status"] != "completed" or i.get("ticked")]
-    left.sort(key=lambda i: (i.get("ticked") or i["status"]) != "in_progress")
-    return [i["title"] for i in left if i.get("title")]
+    work = focus.open_work(ctx.scope)
+    if not work:
+        return []
+    return [step for step in [work["current"], *work["left"]] if step]
 
 
 def enrolled(ctx: ledger.Ctx, data: dict, cfg: dict) -> bool:
@@ -187,39 +188,41 @@ def on_prompt(sid: str, data: dict, prompt: str) -> str:
         return ""
     if not full:
         return f"[harness sprint: {clock(cfg, now)}.]"
-    return (f"[harness sprint: {clock(cfg, now)}. End no turn while work you can do is left. {question_rule(cfg)}]")
+    return f"[harness sprint: {clock(cfg, now)}. {SOURCE_RULE} {question_rule(cfg)}]"
 
 
-def waiting_work(data: dict) -> tuple[list[str], list[str]]:
-    """(silent team leads, deadlines that are overdue or near) for the line this session belongs to."""
+def user_work(ctx: ledger.Ctx, data: dict) -> list[str]:
+    """What the user asked for and is still waiting: open demands, and deadlines that are overdue or near.
+    Steps and ideas a session wrote itself do not count, so inventing a task never keeps a sprint going."""
     import book
     import history
+    import orders
+    mine = bool(ctx.scope.get("focus", {}).get("started"))
+    if not mine:
+        rows = history.load(history.record_path(data.get("cwd"), data.get("transcript_path")))
+        line = history.line_of(title_of(data.get("transcript_path")))
+        mine = line in history.managers(rows)
+    if not mine:  # a team lead: the orchestrator holds the user's work
+        return []
     now = time.time()
-    rows = history.load(history.record_path(data.get("cwd"), data.get("transcript_path")))
-    near = [f"{'OVERDUE ' if i['due'] < now else ''}{book.stamp(i['due'])} {focus.clip(i['text'], 60)}"
+    demands = [f"O-{o['id']} {focus.clip(o['text'], 80)}"
+               for o in orders.read(data.get("cwd"), data.get("transcript_path"))["orders"] if o["status"] == "open"]
+    near = [f"{'OVERDUE ' if i['due'] < now else 'due '}{book.stamp(i['due'])} {focus.clip(i['text'], 60)}"
             for i in book.schedule(book.alive(book.folder(data))) if i["due"] - now < NEAR_HOURS * 3600]
-    return book.silent(data, rows, now), near
+    return near + demands
 
 
 def stop_reason(ctx: ledger.Ctx, data: dict) -> str:
-    """The one refusal of a turn end while work waits: an open step, a silent team lead or a near deadline."""
+    """The one refusal of an orchestrator's turn end while the user's own work waits."""
     cfg = settings(data.get("cwd"))
     if not cfg or data.get("stop_hook_active") or not enrolled(ctx, data, cfg):
         return ""
-    steps = open_steps(ctx)
-    quiet, near = waiting_work(data)
-    if not (steps or quiet or near):
+    waiting = user_work(ctx, data)
+    if not waiting:
         return ""
-    found = []
-    if steps:
-        found.append("Steps not marked done: " + "; ".join(focus.clip(s, 100) for s in steps[:5]) + ".")
-    if quiet:
-        found.append(f"Silent team leads: {'; '.join(quiet)}.")
-    if near:
-        found.append(f"Deadlines: {'; '.join(near[:3])}.")
-    return (f"harness sprint: {clock(cfg)}. {' '.join(found)} Mark each finished step done. Then do the next step "
-            "that waits on nothing and give silent or idle team leads work. If nothing is left, say so in one line "
-            "and end the turn.")
+    return (f"harness sprint: {clock(cfg)}. The user's open work: {'; '.join(waiting[:5])}. Do the next item that "
+            f"waits on nothing now. {SOURCE_RULE} If each item waits on the user or on a running job, say so in one "
+            "line and end the turn.")
 
 
 # ---------------------------------------------------------------- the wake hook
@@ -273,11 +276,11 @@ def wake(data: dict, sleep=time.sleep) -> str:
             return ""
         state["empty"] = state.get("empty", 0) + 1
         ctx.save()
-        steps = "; ".join(focus.clip(s, 100) for s in open_steps(ctx)[:5]) or "none on the task list"
+        waiting = "; ".join(user_work(ctx, data)[:5]) or "none recorded for this session"
     return (f"harness sprint wake, the user's standing order in {cfg['root'] / '.harness.toml'}: idle for "
-            f"{cfg['wake_minutes']:g} minutes. {clock(cfg)}. Open steps: {steps}. "
-            "Check the state of the work and the team now, then do the next item that waits on nothing and give "
-            "idle team leads work. If you handed over, are a spare, or nothing is left for you, run "
+            f"{cfg['wake_minutes']:g} minutes. {clock(cfg)}. The user's open work: {waiting}. "
+            f"Check the state of the work, then do the next item that waits on nothing. {SOURCE_RULE} If you handed "
+            "over, are a spare, or no work of the user is left for you, run "
             f"`{h.ctl()} sprint stand-down --session {sid}` and end the turn. {question_rule(cfg)}")
 
 

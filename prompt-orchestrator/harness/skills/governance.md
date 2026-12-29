@@ -140,9 +140,10 @@ While the deadline is ahead, the hooks do the following.
 
 1. Give the time and the time left with the user's messages, and at `wake_minutes` intervals during tool work.
    Messages from other sessions get the time only, and get no line after the user said "stop".
-2. Refuse the end of a turn once while work waits. Waiting work is a step the session has not marked done, a
-   team lead silent for more than 15 minutes, or a deadline that is overdue or less than 2 hours away. The
-   desktop `wrap_up` call ticks the list for the app only. Mark a finished step with `update_plan`.
+2. Refuse the end of the orchestrator's turn once while the user's own work waits. Waiting work is an open
+   demand, or a deadline that is overdue or less than 2 hours away. Steps and ideas a session wrote itself do not
+   count, and a team lead is not refused. Tasks given to another session name their source with `Source:`, and
+   ideas only the team raised are filed with `ledger add proposal` instead of assigned.
 3. Wake an idle working session after `wake_minutes`. Spare sessions that used no tool are left alone.
 4. Refuse a question dialog, unless the user's last message holds "ask me".
 5. Skip the decision audit table. The log stays on disk.
@@ -170,7 +171,7 @@ open demands, deadlines with overdue ones marked and silent team leads. The comm
 sprint mode on until the date. During a sprint the turn end is refused when the last status recap is older than 30
 minutes. The demand list is shown again only when the list changed.
 
-**Adding lines.** Run `harnessctl.py ledger add summary|rule|thread|problem|decision|next|schedule "<line>"` with
+**Adding lines.** Run `harnessctl.py ledger add summary|rule|thread|problem|decision|next|schedule|proposal "<line>"` with
 `--quote`, `--evidence`, `--why`, `--status` and `--replaces`. The script refuses a quote the user did not type and
 evidence that does not resolve. The turn end is refused at most 3 times when a dialog answer, commit or pull
 request has no line. The layout follows the `recall` and `show-me-your-work` skills of `cursor/plugins`

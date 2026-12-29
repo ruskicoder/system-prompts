@@ -28,7 +28,11 @@ import ledger
 import rotation
 import sprint
 
-KINDS = {"summary": "S", "rule": "R", "thread": "T", "problem": "P", "decision": "D", "next": "N", "schedule": "A"}
+KINDS = {"summary": "S", "rule": "R", "thread": "T", "problem": "P", "decision": "D", "next": "N", "schedule": "A",
+         "proposal": "I"}
+# A task message to another session is at least this long; shorter ones are replies and notes.
+TASK_CHARS = 300
+SENDS = ("SendMessage", "__send_message", "__start_session")
 STATUS = ("merged", "open PR", "in flight", "verified, uncommitted", "reverted", "planned, not started")
 CAP = 40_000  # characters of LEDGER.md, about 10k tokens: one Read call takes the whole file
 LINE, ASKS, NEWEST = 200, 3, 5
@@ -149,7 +153,9 @@ def add_item(data: dict, kind: str, text: str, quote: str = "", why: str = "", e
         if not link:
             return f"evidence {ref} does not resolve: give path[:line], a commit, or a pull request"
         refs.append(link)
-    if not refs:
+    if kind == "proposal" and not why:
+        return 'a proposal needs --why naming who raised it, for example --why "team: screen reviewer"'
+    if not refs and kind != "proposal":
         return "an item needs --quote or --evidence"
     here = ready(data)
     with h.lock(f"book-{h.safe_name(str(here))[-80:]}", timeout=8.0, stale=60.0):
@@ -255,7 +261,8 @@ def render(data: dict) -> str:
                  ("Open demands", demand_lines(data, here, places, rows)),
                  ("Schedule", [f"{entry_line(i, here, places)} **due {stamp(i['due'])}**" for i in schedule(current)]),
                  ("Next move", of("next", 1))]
-        growing = [("Threads", of("thread")), ("Problems", of("problem", NEWEST)), ("Decisions", of("decision"))]
+        growing = [("Threads", of("thread")), ("Problems", of("problem", NEWEST)), ("Decisions", of("decision")),
+                   ("Proposals from the team, not tasks until the user says so", of("proposal", NEWEST))]
         days = sorted((here / "turns").glob("*.md"), reverse=True)[:NEWEST]
         tail = [("Session files", session_files(here)),
                 ("Conversation files", [f"- [{p.name}](turns/{p.name})" for p in days])]
@@ -295,8 +302,7 @@ def silent(data: dict, rows: list[dict], now: float) -> list[str]:
             still = (now - os.path.getmtime(os.path.join(folder_, f"{sid}.jsonl"))) / 60
         except OSError:
             continue
-        stood = ledger.Ctx(sid).session.get("sprint", {}).get("stood_down")
-        if SILENT_MINUTES < still < SILENT_HOURS * 60 and not stood:
+        if SILENT_MINUTES < still < SILENT_HOURS * 60:
             out.append((int(still), title.split(":")[0]))
     return [f"{name} {minutes} min" for minutes, name in sorted(out, reverse=True)[:3]]
 
@@ -423,9 +429,22 @@ def gate(data: dict) -> str:
             ctx = ledger.Ctx(sid)
             ctx.session.setdefault("book", {})["worked"] = True
             ctx.save()
-        return ""
+        return unsourced(data)
     return (f"harness ledger: read {target} with the Read tool, the whole file (no offset or limit), before any "
             "other tool. The file holds the user's rules, the open demands and the decisions so far.")
+
+
+def unsourced(data: dict) -> str:
+    """During a sprint, a task the line gives to another session names where the task comes from."""
+    if not str(data.get("tool_name")).endswith(SENDS) or not sprint.settings(str(root_of(data))):
+        return ""
+    given = data.get("tool_input") or {}
+    text = str(given.get("message") or given.get("prompt") or "")
+    if len(text) < TASK_CHARS or re.search(r"\bsource:", text, re.I):
+        return ""
+    return ("harness ledger: name the source of this task with 'Source:' followed by the user's words, a decision "
+            "number, an acceptance row, or 'team: <who>'. An idea that only the team raised is not a task: file the "
+            f"idea with `{h.ctl()} ledger add proposal \"<idea>\" --why \"team: <who>\"` and do not assign the idea.")
 
 
 # ---------------------------------------------------------------- the turn end

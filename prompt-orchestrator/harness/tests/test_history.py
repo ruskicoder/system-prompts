@@ -163,6 +163,27 @@ class History(Gov):
         lead = self.session("d4", "Team lead D4")
         self.assertEqual("", self.gate("d4", lead, "Bash", command="ls"))
 
+    def test_a_task_to_another_session_names_its_source_in_a_sprint(self):
+        path = self.team()
+        data = self.data("o28", path, "PreToolUse")
+        task = "Check the folders and report what you find. " * 10
+
+        def send(text):
+            return book.unsourced(dict(data, tool_name="SendMessage", tool_input={"message": text}))
+
+        self.assertEqual("", send(task))  # no sprint, no rule
+        (self.repo / ".harness.toml").write_text('[sprint]\nuntil = "2099-01-01 10:00"\n')
+        self.assertIn("name the source", send(task))
+        self.assertEqual("", send(task + " Source: acceptance row D22."))
+        self.assertEqual("", send("ready"))
+
+    def test_a_team_idea_is_filed_as_a_proposal(self):
+        path = self.team()
+        data = self.data("o28", path, "Stop")
+        self.assertIn("needs --why", book.add_item(data, "proposal", "Rename Potato B"))
+        self.assertEqual("I-1", book.add_item(data, "proposal", "Rename Potato B", why="team: screen reviewer"))
+        self.assertIn("Proposals from the team", self.ledger_text(path))
+
     def test_an_answer_or_a_commit_without_a_line_refuses_the_turn_end(self):
         path = self.team()
         data = self.data("o28", path, "Stop")
