@@ -36,6 +36,7 @@ SENDS = ("SendMessage", "__send_message", "__start_session")
 STATUS = ("merged", "open PR", "in flight", "verified, uncommitted", "reverted", "planned, not started")
 CAP = 40_000  # characters of LEDGER.md, about 10k tokens: one Read call takes the whole file
 LINE, ASKS, NEWEST = 200, 3, 5
+NOTE_DEPTH = 3  # folders below ignore/ that the note list looks into
 BOARD, SILENT_MINUTES, SILENT_HOURS, REPORT_MINUTES = 600, 15, 6, 30
 DUE = re.compile(r"^ran .*(?:git (?:-C \S+ )?(?:commit|merge)|gh pr (?:create|merge))\b")
 
@@ -232,8 +233,14 @@ def session_files(here) -> list[str]:
     top = here.parent
     found = []
     for base, dirs, names in os.walk(top):
-        dirs[:] = [d for d in dirs if d not in ("ledger", "node_modules", "__pycache__") and not d.startswith(".")]
-        found += [os.path.join(base, n) for n in names if n.endswith((".md", ".tsv", ".txt"))]
+        below = os.path.relpath(base, top)
+        depth = 0 if below == "." else len(below.split(os.sep))
+        if depth and (".git" in dirs or ".git" in names):  # a checkout holds code, and walking it takes long
+            dirs[:] = []
+            continue
+        dirs[:] = [] if depth >= NOTE_DEPTH else [
+            d for d in dirs if d not in ("ledger", "node_modules", "__pycache__") and not d.startswith(".")]
+        found +=[os.path.join(base, n) for n in names if n.endswith((".md", ".tsv", ".txt"))]
         if len(found) > 2000:
             break
     newest = sorted(found, key=os.path.getmtime, reverse=True)[:2 * NEWEST]
@@ -509,10 +516,11 @@ def main() -> int:
     else:
         rows = history.load(history.keep(data))
         if any(r.get("kind") == "report" for r in rows):
-            path = render(data)
+            # A message gets the board only. The files are rebuilt at a session start and at the turn end.
+            path = render(data) if data.get("hook_event_name") == "SessionStart" else ""
             title = history.title_of(data.get("transcript_path"), str(data.get("session_id")))
             if not title or history.line_of(title) in history.managers(rows):
-                if data.get("hook_event_name") == "SessionStart":
+                if path:
                     print(f"[harness ledger: read {path} completely with the Read tool before any other tool. The "
                           "hooks refuse other tools until the file is read.]")
                 print(board(data))

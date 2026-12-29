@@ -251,5 +251,27 @@ class History(Gov):
         self.assertEqual("use [removed] now", made["text"])
 
 
+class Notes(Gov):
+    def test_the_note_list_skips_checkouts_and_deep_folders(self):
+        import book
+        top = self.repo / "ignore"
+        for name in ("reports/a.md", "takeover/archive/old/b.md", "release/.git/config", "release/src/c.md",
+                     "one/two/three/four/d.md"):
+            path = top / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x")
+        listed = " ".join(book.session_files(top / "ledger"))
+        self.assertIn("reports/a.md", listed)
+        self.assertIn("takeover/archive/old/b.md", listed)
+        self.assertNotIn("c.md", listed)
+        self.assertNotIn("d.md", listed)
+
+    def test_the_installer_hooks_the_board_to_each_message(self):
+        import inspect
+        import install_harness
+        self.assertIn('"UserPromptSubmit": [(None, hook_cmd("mode_hook.py", "prompt"), 10, "plan mode"), brief',
+                      inspect.getsource(install_harness))
+
+
 if __name__ == "__main__":
     unittest.main()

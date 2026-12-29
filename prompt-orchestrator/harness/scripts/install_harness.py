@@ -328,7 +328,7 @@ def install_claude(rec: Recorder, args) -> None:
             watch = (None, hook_cmd("orders.py", "wake"), 3600, "order wake", {"asyncRewake": True})
             merge_hooks(settings, {
                 "SessionStart": [(None, hook_cmd("mode_hook.py", "start"), 10, "plan mode"), brief, show],
-                "UserPromptSubmit": [(None, hook_cmd("mode_hook.py", "prompt"), 10, "plan mode"), show],
+                "UserPromptSubmit": [(None, hook_cmd("mode_hook.py", "prompt"), 10, "plan mode"), brief, show],
                 "PreToolUse": [("Agent|Task", hook_cmd("fable_gate.py"), 10, "frontier gate"),
                                (None, hook_cmd("gate.py"), 10, "governance gate"), read],
                 "Stop": [verify, audit, check, noted, keep, wake, watch],
