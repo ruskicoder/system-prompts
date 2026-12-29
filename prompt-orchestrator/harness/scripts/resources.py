@@ -120,11 +120,17 @@ def worked(record: dict) -> float:
     return (record.get("lastActivityAt") or 0) / 1000
 
 
+def waiting_standby(record: dict) -> bool:
+    """A successor that only said it is ready: titled as a standby, with no activity past its first minutes."""
+    return "standby" in str(record.get("title", "")).lower() \
+        and worked(record) <= (record.get("createdAt") or 0) / 1000 + 10 * 60
+
+
 def replaced(record: dict, records: list[dict], minutes: float) -> bool:
     """A newer session of the line has worked after this one went quiet. A waiting standby has not."""
     mine = (record.get("originCwd"), line_of(record.get("title", "")))
     return any(other is not record and (other.get("originCwd"), line_of(other.get("title", ""))) == mine
-               and (other.get("createdAt") or 0) > (record.get("createdAt") or 0)
+               and not waiting_standby(other) and (other.get("createdAt") or 0) > (record.get("createdAt") or 0)
                and worked(other) > worked(record) + minutes * 60 for other in records)
 
 
