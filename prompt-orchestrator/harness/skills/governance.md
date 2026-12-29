@@ -157,7 +157,7 @@ While the deadline is ahead, the hooks do the following.
 the question to the manager. The manager shows the open lines in the next-step box.
 
 **Stand down.** After a handover, or with nothing left to do, run `harnessctl.py sprint stand-down`. The wake
-message gives the full command with the session id. `sprint off` ends the sprint for the project. A new message
+message gives the full command with the session id. `sprint off` ends the sprint for the project. The new message
 from the user or from another session ends the stand-down.
 
 **Lead successors.** On a typed message, the orchestrator gets the list of team leads past 50% context with no
