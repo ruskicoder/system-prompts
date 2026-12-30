@@ -5,6 +5,7 @@ write this state. The gate refuses model edits of these files.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -231,6 +232,22 @@ def gates_skipped(ctx: Ctx, cwd) -> bool:
     project in the user config. The stop list and the harness's own files stay protected."""
     chosen = ctx.scope.get("bypass") or h.project_gates(ctx.session.get("home") or cwd)
     return chosen == "off"
+
+
+# ---------------------------------------------------------------- one time texts
+
+def news(session: dict, key: str, text: str) -> bool:
+    """Whether the session has not been told this text under this key. A hook text comes once, and again only
+    after a change. `forget` starts over when a compaction took the text away."""
+    told, mark = session.setdefault("told", {}), hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:16]
+    if told.get(key) == mark:
+        return False
+    told[key] = mark
+    return True
+
+
+def forget(session: dict) -> None:
+    session.pop("told", None)
 
 
 # ---------------------------------------------------------------- the wait of the wake hooks

@@ -15,7 +15,6 @@ exact words from the message: no keyword decides what a message is, and no rewri
 from __future__ import annotations
 
 import glob
-import hashlib
 import json
 import sys
 import time
@@ -138,17 +137,34 @@ def listing(book: dict, typed: bool = False) -> str:
     return "\n".join(lines)[:9500]
 
 
-def repeats(sid: str, text: str) -> bool:
-    """Whether this session already has this list."""
-    digest = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()
+def prompt_text(sid: str, book: dict, typed: bool) -> str:
+    """The whole list once per session. Later, one short line for a typed message, and the demands that other
+    sessions changed. `order list` prints the list on demand."""
+    current = {str(o["id"]): o["status"] for o in book["orders"]}
     with h.lock(sid):
         ctx = ledger.Ctx(sid)
         state = ctx.session.setdefault("orders", {})
-        if state.get("shown") == digest:
-            return True
-        state["shown"] = digest
+        seen, state["seen"] = state.get("seen"), current
         ctx.save()
-    return False
+    if seen is None:
+        return listing(book, typed)
+    lines = []
+    if typed:
+        lines.append(f"[harness demands: mark this message with `{h.ctl()} order mark {'|'.join(MARKS)} "
+                     "\"<its exact words>\"`.]")
+    changed = [o for o in book["orders"] if o["sid"] != sid and o["status"] in ("open", "rule") + VERBS
+               and seen.get(str(o["id"])) != o["status"]]
+    if changed:
+        lines += ["[harness demands: changed by another session.]", *(one_line(o) for o in changed[-SHOW_OPEN:])]
+    return "\n".join(lines)
+
+
+def forget(sid: str) -> None:
+    """After a compaction the list left the context, so the next message brings the whole list again."""
+    with h.lock(sid):
+        ctx = ledger.Ctx(sid)
+        ctx.session.get("orders", {}).pop("seen", None)
+        ctx.save()
 
 
 def mark(data: dict, kind: str, quote: str) -> str:
@@ -391,13 +407,12 @@ def main() -> int:
         return 0
     if action == "show":
         book = sync(data)  # the ledger hooks give the list at a session start
+        if data.get("source") in ("compact", "clear"):
+            forget(data["session_id"])
         if data.get("hook_event_name") == "UserPromptSubmit" and book["since"]:
-            typed = rotation.typed(str(data.get("prompt", "")))
-            text = listing(book, typed)
-            if text and not repeats(data["session_id"], listing(book)):
+            text = prompt_text(data["session_id"], book, rotation.typed(str(data.get("prompt", ""))))
+            if text:
                 print(text)
-            elif typed:
-                print(f"[harness demands: mark the message the user typed in this turn before you finish. {how_to_mark()}]")
     elif action == "check":
         reason = check(data)
         said = {"decision": "block", "reason": reason} if reason else {}

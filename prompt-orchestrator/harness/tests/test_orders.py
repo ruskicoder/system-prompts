@@ -4,7 +4,7 @@ import json
 import time
 import unittest
 
-from gov import Gov
+from gov import Gov, h
 
 import orders
 
@@ -73,10 +73,24 @@ class Orders(Gov):
         self.add(typed(self.now - 5, "Dude, this session is so stupid."))
         self.assertEqual("order #3: none", self.mark("none", "Dude, this session is so stupid."))
 
-    def test_the_same_list_is_not_given_twice(self):
-        self.assertFalse(orders.repeats("s1", "#1 open | Install"))
-        self.assertTrue(orders.repeats("s1", "#1 open | Install"))
-        self.assertFalse(orders.repeats("s1", "#1 done | Install"))
+    def test_the_list_comes_once_and_then_only_changes(self):
+        def said(prompt="go on", **more):
+            return self.hook("orders.py", self.data("UserPromptSubmit", prompt=prompt, **more), "show")
+        self.mark("demand", "Install the harness")
+        first = said()
+        self.assertIn("#1 open", first)
+        self.assertIn("mark the message", first)
+        second = said("and now?")
+        self.assertIn("mark this message", second)
+        self.assertNotIn("#1 open", second)
+        self.assertLess(len(second), 400)
+        self.assertEqual("", said('<cross-session-message from="local_1">done</cross-session-message>'))
+        book = self.book()
+        book["orders"][0].update(status="done", sid="s2", proof="4 passed")
+        h.write_json(orders.path_of(str(self.repo), self.transcript), book)
+        self.assertIn("#1 done", said('<cross-session-message from="local_1">done</cross-session-message>'))
+        self.hook("orders.py", self.data("SessionStart", source="compact"), "show")
+        self.assertIn("do the open ones", said())
 
     def test_a_deadline_mark_needs_a_schedule_line(self):
         import book

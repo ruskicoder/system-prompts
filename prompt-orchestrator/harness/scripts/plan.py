@@ -32,7 +32,7 @@ CLOCK = r"([01]?\d|2[0-3]):([0-5]\d)"
 SPAN = re.compile(rf"^{CLOCK}(?:\s*(?:to|-|\u2013)\s*{CLOCK})?$")
 CELL = re.compile(r"(?<!\\)\|")
 POINT_MINUTES = 30  # length of a slot that names one time only
-WAIT_MINUTES, STATUS_MINUTES = 15, 30
+WAIT_MINUTES = 15
 HALF_DAY = 12 * 60
 SHOWN, STATUS_ROWS = 3, 5  # rows per state on the board and in the status
 CLOSED = ("done", "dropped", "replaced")
@@ -508,7 +508,7 @@ def check(data: dict, now: float | None = None) -> str:
 
 
 def report(data: dict, now: float | None = None) -> str:
-    """The status for the user after a slot changed state or 30 minutes, or nothing."""
+    """The status for the user, once after a slot changed state, or nothing. `plan status` gives it on demand."""
     import book
     now = now or time.time()
     if not mine(data):
@@ -518,8 +518,7 @@ def report(data: dict, now: float | None = None) -> str:
         held_state = h.read_json(path, {}) or {}
         faults = sum(1 for i in book.items(here) if i["kind"] == "problem")
         mark = json.dumps([[s["id"], s["start"], stage(s, now)] for s in open_slots(plan)] + [faults])
-        early = now - held_state.get("shown_at", 0) < STATUS_MINUTES * 60
-        if held_state.get("mark") == mark and (early or not open_slots(plan)):
+        if held_state.get("mark") == mark:
             return ""
         text = status(here, now)
         held_state.update(mark=mark, shown_at=now)

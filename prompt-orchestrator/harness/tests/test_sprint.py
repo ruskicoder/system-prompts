@@ -60,13 +60,22 @@ class Sprint(Gov):
         self.assertEqual(dt.datetime(2026, 12, 29, 23, 59).timestamp(), sprint.deadline("2026-12-29"))
         self.assertIsNone(sprint.deadline("29/12"))
 
-    def test_each_message_carries_the_clock_and_the_question_rule(self):
+    def test_the_order_and_the_clock_come_once(self):
         out = self.prompt("go on")
         self.assertIn("deadline", out)
         self.assertIn("min left", out)
         self.assertIn("sprint-questions.md", out)
+        self.assertNotIn("harness sprint", self.prompt("go on"))
+        self.hook("mode_hook.py", self.payload("SessionStart", source="compact"), "start")
+        self.assertIn("sprint-questions.md", self.prompt("go on"))
+        self.project(at(2))
+        self.assertIn("sprint-questions.md", self.prompt("go on"))
 
-    def test_tool_work_gets_the_clock_once_per_interval(self):
+    def test_the_clock_changes_at_full_hours_and_near_the_end(self):
+        marks = [sprint.clock_mark({"until": 100_000.0}, 100_000.0 - 60 * m) for m in (179, 121, 119, 59, 31, 29, 11, 9)]
+        self.assertEqual([marks[0], marks[2], marks[3], marks[5], marks[7]], list(dict.fromkeys(marks)))
+
+    def test_tool_work_gets_the_clock_once_per_mark(self):
         self.old_transcript()
         self.assertIn("harness sprint: now", self.note(self.bash("ls")))
         self.assertNotIn("harness sprint", self.note(self.bash("ls")))
@@ -127,7 +136,7 @@ class Sprint(Gov):
     def test_session_messages_do_not_repeat_the_full_order(self):
         self.assertIn("A team idea is a proposal", self.prompt(REPORT))
         self.assertNotIn("harness sprint", self.prompt(REPORT))
-        self.assertIn("A team idea is a proposal", self.prompt("go on"))
+        self.assertNotIn("harness sprint", self.prompt("go on"))
 
     def test_no_audit_table_in_a_sprint(self):
         self.working()

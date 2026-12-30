@@ -213,7 +213,30 @@ class History(Gov):
         self.assertLessEqual(len(board), book.BOARD)
         self.assertIn("## Schedule", self.ledger_text(path))
 
-    def test_a_sprint_turn_without_a_recent_status_is_refused(self):
+    def test_the_board_comes_once_and_after_a_change(self):
+        path = self.team()
+
+        def said(event="UserPromptSubmit", **more):
+            return self.hook("book.py", self.data("o28", path, event, prompt="go on", **more), "brief")
+        self.assertIn("harness board", said())
+        self.assertEqual("", said())
+        book.add_item(self.data("o28", path, "Stop"), "schedule", "Pictures due", quote="Never install release 3",
+                      at="2099-01-01 10:00")
+        self.assertIn("Pictures due", said())
+        self.assertEqual("", said())
+        self.assertIn("harness board", said("SessionStart", source="compact"))
+
+    def test_the_clock_and_silent_leads_are_no_news(self):
+        path = self.team()
+        data = self.data("o28", path, "UserPromptSubmit")
+        old = "[harness board: now 31/12 01:00, deadline 01/01 23:59, 46 h 59 min left | open demands 1, unmarked 0]"
+        new = ("[harness board: now 31/12 02:10, deadline 01/01 23:59, 45 h 49 min left | open demands 1, unmarked 2 | "
+               "silent: Lead D2 17 min]")
+        self.assertTrue(book.board_news(data, old))
+        self.assertFalse(book.board_news(data, new.replace(" | silent: Lead D2 17 min", "")))
+        self.assertTrue(book.board_news(data, new.replace("demands 1", "demands 2")))
+
+    def test_no_status_is_forced_by_the_clock(self):
         path = self.team()
         data = self.data("o28", path, "Stop")
         book.render(data)
@@ -221,15 +244,6 @@ class History(Gov):
         state = ledger.Ctx("o28")
         state.session["book"] = {"noted": time.time(), "read": True, "worked": True, "offset": os.path.getsize(path)}
         state.save()
-        self.addCleanup(setattr, book, "REPORT_MINUTES", book.REPORT_MINUTES)
-        book.REPORT_MINUTES = 5  # the last recap of the fixture is 8 minutes old
-        self.assertIn("no status", book.check(data))
-        for stands, count in ((True, self.assertNotIn), (False, self.assertIn)):  # a stand-down ends the duty
-            state = ledger.Ctx("o28")
-            state.session["sprint"] = {"stood_down": stands}
-            state.save()
-            count("no status", book.check(data))
-        self.session("o28", "orchestrator 28", told(time.time(), "Build passed."))
         self.assertEqual("", book.check(data))
 
     def test_old_record_rows_come_over_once(self):

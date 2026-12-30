@@ -143,6 +143,7 @@ class StandbyTests(Gov):
         self.percent(40)
         self.coordinate()
         self.assertIn("no idle successor", self.say("good night"))
+        self.assertNotIn("no idle successor", self.say("and tomorrow"))
 
     def test_other_sessions_and_automated_turns_get_no_successor_line(self):
         self.percent(40)
@@ -161,6 +162,9 @@ class StandbyTests(Gov):
         self.coordinate()
         self.assertIn("Rotate now", self.say('<cross-session-message from="local_abc">done</cross-session-message>'))
         self.assertIn("Rotate now", self.say("why have you not rotated"))
+        self.assertNotIn("Rotate now", self.say("go on"))
+        self.percent(72)
+        self.assertIn("Rotate now", self.say("go on"))
 
 
 if __name__ == "__main__":

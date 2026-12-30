@@ -30,7 +30,10 @@ class FocusTests(Gov):
         out = self.prompt("how far are you?")
         for part in ("fix the lexer bug", "In progress: fix the lexer", "Remaining: add the test", focus.RULE):
             self.assertIn(part, out)
-        self.assertIn("harness focus", self.prompt("by the way, what does the lexer do?"))
+        self.assertNotIn("harness focus", self.prompt("by the way, what does the lexer do?"))  # nothing changed
+        self.assertIn("harness focus", self.prompt("status?"))  # on demand
+        self.gate(PLAN, {"advance": True})
+        self.assertIn("harness focus", self.prompt("go on"))  # after a change
 
     def test_the_block_stays_under_600_characters(self):
         self.plan([{"content": "x" * 300, "status": "in_progress"}] + [{"content": "y" * 300}] * 8)

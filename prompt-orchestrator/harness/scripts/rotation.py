@@ -199,8 +199,8 @@ def levels(cfg: dict) -> tuple[list, float]:
 
 def notice(ctx: ledger.Ctx, data: dict, cfg: dict, where: str) -> str:
     """The text for one hook (`tool`, `prompt` or `stop`), or empty. A warning prints once. Past the
-    rotation point each hook speaks once, and again after REPEAT_STEP more points. A session that works with
-    other sessions gets the notice on each typed message, because automated turns use up the single notice."""
+    rotation point each hook speaks once, and again after REPEAT_STEP more points. In a session that works with
+    other sessions, typed messages count apart, so an automated turn does not use up the user's notice."""
     tokens, model = context_usage(data.get("transcript_path") or ctx.session.get("transcript"))
     if not tokens:
         return ""
@@ -211,15 +211,18 @@ def notice(ctx: ledger.Ctx, data: dict, cfg: dict, where: str) -> str:
     lead = where == "prompt" and ctx.session.get("coordinates") and typed(str(data.get("prompt") or ""))
     size = f"context {pct:.0f}% of {window} tokens"
     if pct >= point:
-        last = rot.get(where)
-        if not lead and last is not None and pct < last + REPEAT_STEP:
+        hook = "typed" if lead else where
+        last = rot.get(hook)
+        if last is not None and pct < last + REPEAT_STEP:
             return ""
-        rot[where] = pct
+        rot[hook] = pct
         return f"[harness rotation: {size}, past the rotation point of {point:.0f}%. {HOW}]"
-    standby = STANDBY if lead and pct >= STANDBY_PCT else ""
+    standby = STANDBY if lead and pct >= STANDBY_PCT and ledger.news(ctx.session, "standby", STANDBY) else ""
     if lead:
         with contextlib.suppress(Exception):  # the team list never costs the session its own notice
-            standby = "\n".join(part for part in (standby, lead_standbys(data, cfg)) if part)
+            near = lead_standbys(data, cfg)
+            if near and ledger.news(ctx.session, "lead standbys", re.sub(r"\d+%", "", near)):
+                standby = "\n".join(part for part in (standby, near) if part)
     if pct < (warns[0] if warns else point):
         rot.clear()
         return standby

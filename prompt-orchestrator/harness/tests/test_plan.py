@@ -265,13 +265,6 @@ class TurnEnd(Plan):
         self.assertIn("\nNEXT L-1 16:30 one release build | B1", second["systemMessage"])
         self.assertEqual("", self.hook("book.py", self.payload("Stop"), "check"))
 
-    def test_an_open_plan_ends_the_30_minute_refusal(self):
-        (self.repo / ".harness.toml").write_text('[sprint]\nuntil = "2099-12-31 10:00"\n')
-        self.assertNotIn("no status", book.check(self.data))
-        for name in list(plan.state(self.here)["slots"]):
-            plan.change(self.data, "drop", name)
-        self.assertIn("no status", book.check(self.data))
-
 
 class Status(Plan):
     def test_the_text_is_built_from_the_slots(self):
@@ -290,11 +283,11 @@ class Status(Plan):
             'Needs you: L-3 ("panel password")\n'
             f'Changed since {since}: L-2 done ("codes read PASS")', plan.status(self.here, at("21:50")))
 
-    def test_the_status_comes_on_a_change_and_after_30_minutes(self):
+    def test_the_status_comes_once_after_a_change(self):
         self.load()
         self.assertTrue(plan.report(self.data, at("21:11")))
         self.assertEqual("", plan.report(self.data, at("21:30")))
-        self.assertTrue(plan.report(self.data, at("21:41")))  # 30 minutes
+        self.assertEqual("", plan.report(self.data, at("21:44")))  # no repeat on the clock
         self.assertTrue(plan.report(self.data, at("21:45")))  # L-3 ended, L-4 began
         self.assertEqual("", plan.report(self.data, at("21:46")))
         book.add_item(self.data, "problem", "the image pull failed", evidence=["src/a.py:1"])
@@ -341,7 +334,7 @@ class Replay(Plan):
         self.assertEqual("", plan.check(self.data, at("20:46")))
         shown = [m for m in range(20 * 60 + 46, 22 * 60 + 12, 2)
                  if plan.report(self.data, at(f"{m // 60}:{m % 60:02d}"))]
-        self.assertTrue(4 <= len(shown) <= 6, shown)  # 43 model texts in the real evening
+        self.assertEqual(3, len(shown), shown)  # first look, 21:10 and 21:45. The real evening had 43 texts
         self.assertIn("L-3 waits for the user since 21:10", plan.check(self.data, at("21:25")))
         self.assertIn("L-3 ended 21:45 with no proof", plan.check(self.data, at("21:50")))
         self.assertRegex(plan.status(self.here, at("22:24")), r"LATE L-3 .*39 min over")

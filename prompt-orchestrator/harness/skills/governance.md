@@ -144,8 +144,8 @@ questions = "ignore/sprint-questions.md"
 
 While the deadline is ahead, the hooks do the following.
 
-1. Give the time and the time left with the user's messages, and at `wake_minutes` intervals during tool work.
-   Messages from other sessions get the time only, and get no line after the user said "stop".
+1. Give the sprint order once, and again after a new deadline or a compaction. Give the time left at full hours
+   and at 30 and 10 minutes before the end. After the user said "stop", give no line.
 2. Refuse the end of the orchestrator's turn once while the user's own work is open and the team sits idle.
    Open work is an open demand, or a deadline that is overdue or less than 2 hours away. Steps and ideas a
    session wrote itself do not count, and a team lead is not refused. The team sits idle when a lead has been
@@ -165,7 +165,7 @@ the question to the manager. The manager shows the open lines in the next-step b
 **Stand down.** After a handover, or with nothing left to do, run `harnessctl.py sprint stand-down`. The wake
 message gives the full command with the session id. `sprint off` ends the sprint for the project. For team leads,
 the new message from the user or from another session ends the stand-down. For orchestrators, only a message the
-user typed ends the stand-down. Sessions that stood down owe no 30-minute status.
+user typed ends the stand-down.
 
 **Board and answers.** An orchestrator titled "(standby)" gets the board and the stop checks from the handover
 message on. Answers in a question dialog enter the demand list like typed messages and need a mark.
@@ -209,11 +209,14 @@ problems, decisions and the next move. The day files `turns/DATE.md` hold the fu
 to a day-file line, a code line, a commit or a pull request. Sessions of an orchestrator line read the whole
 `LEDGER.md` before other tools and again after a compaction.
 
-**Board and schedule.** Messages to a line session carry one block of at most 900 characters with the time left,
+**One time.** The hooks print the board, the demand list, the sprint order, the focus block and the successor line
+once, and again only after a change or a compaction. For the current state, run `plan status`, `order list`,
+`sprint status` or read `LEDGER.md`.
+
+**Board and schedule.** After a change, a message to a line session carries one block of at most 900 characters with the time left,
 the plan slots around the clock, open demands, deadlines with overdue ones marked and silent team leads. The command
 `ledger add schedule "<what>" --at "<date time>" --quote "<words>"` files a deadline, and `--full-force` switches
-sprint mode on until the date. During a sprint the turn end is refused when the last status recap is older than 30
-minutes. The demand list is shown again only when the list changed.
+sprint mode on until the date. No hook forces a status by the clock.
 
 **Plan.** The planner writes one Markdown table in this form. Run `harnessctl.py plan load <file> --day 2026-12-30`
 in the orchestrator. The command copies the rows word for word into slots `L-1`, `L-2` and so on.
@@ -232,9 +235,9 @@ in the orchestrator. The command copies the rows word for word into slots `L-1`,
 - The turn end is refused once for a slot that ended without proof, for a step that waits 15 minutes for a user who
   typed nothing in the chat, for user rows without the user's yes (`plan accept --quote "<words>"`), and for a new
   demand, rule or deadline (`plan keep <order>` when no slot changes).
-- The hook shows the user a status after a slot changed state and at 30 minutes without one. `plan status` prints
-  the same text. Do not write a second status, and file a fault with `ledger add problem`. With an open plan, the
-  30-minute refusal of a sprint is off.
+- The hook shows the user a status once after a slot changed state. `plan status` prints the same text on demand, for
+  example when the user asks for the schedule. Do not write a second status, and file a fault with
+  `ledger add problem`.
 - The checks act for the session line that loaded the plan. Waiting standbys and sessions that stood down get none.
 
 **Adding lines.** Run `harnessctl.py ledger add summary|rule|thread|problem|decision|next|schedule|proposal "<line>"` with

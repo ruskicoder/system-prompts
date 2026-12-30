@@ -8,7 +8,7 @@
     questions = "ignore/sprint-questions.md"
 
 While the deadline is ahead, the hooks of a session in the project do the following.
-- Give the time and the time left with each message, and every `wake_minutes` during tool work.
+- Give the sprint order once, and the time left at each full hour and 30 and 10 minutes before the end.
 - Refuse a question dialog, unless the last message holds "ask me". Questions go to the list file.
 - Refuse the orchestrator's turn end once while the user's work is open and a team lead sits idle, or no team
   lead exists. The hook reads the state of each lead from the lead's transcript, not from the model's claim.
@@ -106,6 +106,13 @@ def clock(cfg: dict, now: float | None = None) -> str:
     stamp = lambda t: dt.datetime.fromtimestamp(t).strftime("%d/%m %H:%M")  # noqa: E731
     minutes = int(max(0, cfg["until"] - now) // 60)
     return f"now {stamp(now)}, deadline {stamp(cfg['until'])}, {minutes // 60} h {minutes % 60} min left"
+
+
+def clock_mark(cfg: dict, now: float) -> str:
+    """What counts as a change of the time left: a full hour, then 30 and 10 minutes before the end."""
+    minutes = (cfg["until"] - now) / 60
+    left = int(minutes // 60) if minutes >= 60 else 0.5 if minutes > 30 else 0.3 if minutes > 10 else 0.1
+    return f"{cfg['until']} {left}"
 
 
 def question_rule(cfg: dict) -> str:
@@ -268,9 +275,8 @@ def on_tool(ctx: ledger.Ctx, data: dict, tool: str) -> tuple[str, str]:
     if tool == DIALOG and not state.get("may_ask"):
         return f"harness sprint: no question dialog. {question_rule(cfg)}", ""
     now = time.time()
-    if now - state.get("clock_at", 0) < cfg["wake_minutes"] * 60:
+    if not ledger.news(ctx.session, "sprint clock", clock_mark(cfg, now)):
         return "", ""
-    state["clock_at"] = now
     return "", f"[harness sprint: {clock(cfg, now)}.]"
 
 
@@ -292,8 +298,8 @@ def end_stand_down(sid: str, transcript, typed: bool) -> None:
 
 
 def on_prompt(sid: str, data: dict, prompt: str) -> str:
-    """The sprint order with the user's messages. A message from a session or a task changes nothing the
-    user set, and gets the time only."""
+    """The sprint order once, and again after a new deadline or a compaction. The time comes at the clock marks.
+    A message from a session or a task changes nothing the user set."""
     import rotation
     if sid and (rotation.typed(prompt) or "<cross-session-message" in prompt):
         end_stand_down(sid, data.get("transcript_path"), rotation.typed(prompt))
@@ -309,11 +315,10 @@ def on_prompt(sid: str, data: dict, prompt: str) -> str:
         if typed:
             words = h.own_words(prompt).strip()
             state.update(may_ask=bool(ASK_ME_RE.search(words)), paused=ask.stopped(words))
-        full = typed or not state.get("told")
-        due = full or now - state.get("clock_at", 0) >= cfg["wake_minutes"] * 60
-        speak = due and not state.get("paused")
-        if speak:
-            state.update(clock_at=now, told=True)
+        speak = full = False
+        if not state.get("paused"):
+            full = ledger.news(ctx.session, "sprint order", str(cfg["until"]))
+            speak = ledger.news(ctx.session, "sprint clock", clock_mark(cfg, now)) or full
         ctx.save()
     if not speak:
         return ""
