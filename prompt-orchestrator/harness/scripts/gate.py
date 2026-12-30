@@ -17,6 +17,7 @@ import shutil
 import time
 from pathlib import Path
 
+import agreement
 import focus
 import harness_lib as h
 import housekeeping
@@ -204,6 +205,14 @@ def remember_created(ctx: ledger.Ctx, verdict) -> None:
         ctx.session["created"] = (ctx.session.get("created", []) + new)[-CREATED_KEPT:]
 
 
+def texts(value) -> list[str]:
+    """The strings of a tool input, at any depth."""
+    if isinstance(value, str):
+        return [value]
+    parts = value.values() if isinstance(value, dict) else value if isinstance(value, list) else []
+    return [text for part in parts for text in texts(part)]
+
+
 def decide(ctx: ledger.Ctx, data: dict) -> dict | None:
     tool, tool_input = data["tool_name"], data.get("tool_input") or {}
     if not ctx.ldir and h.grace(ctx.session, data.get("transcript_path")):
@@ -216,6 +225,11 @@ def decide(ctx: ledger.Ctx, data: dict) -> dict | None:
             return {"updatedInput": filled or clean, **({"additionalContext": note} if note else {})}
         return answer("deny", "harness: only the user types the AFK, intent and bypass phrases. Remove the "
                               "phrase, or ask the user to type it in their own session.")
+    if tool == "AskUserQuestion" or tool.endswith("__wrap_up"):
+        phrase = next((p for p in map(agreement.found, texts(tool_input)) if p), "")
+        if phrase:
+            return answer("deny", f"harness wording: the text holds \"{phrase}\". The user banned the phrase on "
+                                  "28/12. State the fact or the action instead.")
     context, filled = "", None
     if not data.get("agent_id"):
         ctx.session["cwd"] = data.get("cwd")

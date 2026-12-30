@@ -164,6 +164,9 @@ message gives the full command with the session id. `sprint off` ends the sprint
 the new message from the user or from another session ends the stand-down. For orchestrators, only a message the
 user typed ends the stand-down. Sessions that stood down owe no 30-minute status.
 
+**Board and answers.** An orchestrator titled "(standby)" gets the board and the stop checks from the handover
+message on. Answers in a question dialog enter the demand list like typed messages and need a mark.
+
 **Lead successors.** On a typed message, the orchestrator gets the list of team leads past 50% context with no
 waiting successor, because the app starts a session on a typed turn only. The successor is titled with the next
 name and `(standby)`.

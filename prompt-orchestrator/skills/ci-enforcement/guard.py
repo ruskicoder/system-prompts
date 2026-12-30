@@ -561,12 +561,21 @@ def guard_display(payload: dict) -> int:
     The hook cannot block a reply. It replaces the shown text only; the transcript and the main model keep the
     original, so no extra turn runs and no context grows. A failed rewrite shows the original text.
     """
-    text = str(payload.get("delta") or "")
-    if os.environ.get("CLAUDE_PROSE_REWRITE") or len(text.split()) < MIN_REPLY_WORDS:
+    original = text = str(payload.get("delta") or "")
+    if os.environ.get("CLAUDE_PROSE_REWRITE"):
+        return 0
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import agreement  # noqa: E402
+
+    text = agreement.cut(text)  # the user banned the phrase, so no rewrite model decides about it
+    if text != original:
+        text = text if text.strip() else "Noted."
+        print(json.dumps({"displayContent": text}))
+        return 0
+    if len(text.split()) < MIN_REPLY_WORDS:
         return 0
     started = time.time()
     try:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import check  # noqa: E402
         import rewrite  # noqa: E402
 

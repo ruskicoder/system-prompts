@@ -385,21 +385,35 @@ def dormant(ctx: ledger.Ctx, cwd) -> bool:
 
 def wake(data: dict, sleep=time.sleep) -> str:
     """Wait out the idle time. Returns the wake message, or nothing when the session needs no wake."""
-    import resources
-    sid, cwd = data.get("session_id"), data.get("cwd")
-    cfg = settings(cwd)
-    if not sid or not cfg or data.get("agent_id") or resources.taken_over(sid):
+    armed = arm(data)
+    if not armed:
         return ""
-    token, start = time.time_ns(), time.time()
+    sleep(armed["seconds"])
+    return decide(data, armed)
+
+
+def arm(data: dict) -> dict:
+    """The mark of one wait, or nothing when the session needs no wake. A newer wait replaces the mark."""
+    import resources
+    sid, cfg = data.get("session_id"), settings(data.get("cwd"))
+    if not sid or not cfg or data.get("agent_id") or resources.taken_over(sid):
+        return {}
+    armed = {"token": time.time_ns(), "start": time.time(), "seconds": cfg["wake_minutes"] * 60}
     with h.lock(sid):
         ctx = ledger.Ctx(sid)
         if not enrolled(ctx, data, cfg):
-            return ""
-        ctx.session["sprint"]["token"] = token
+            return {}
+        ctx.session["sprint"]["token"] = armed["token"]
         ctx.save()
-    sleep(cfg["wake_minutes"] * 60)
+    return armed
+
+
+def decide(data: dict, armed: dict) -> str:
+    """The wake message after the wait, or nothing."""
+    import resources
+    sid, cwd, token = data.get("session_id"), data.get("cwd"), armed["token"]
     cfg = settings(cwd)
-    if not cfg or busy_since(data.get("transcript_path"), start) or resources.taken_over(sid):
+    if not cfg or busy_since(data.get("transcript_path"), armed["start"]) or resources.taken_over(sid):
         return ""
     with h.lock(sid):
         ctx = ledger.Ctx(sid)
@@ -422,14 +436,10 @@ def wake(data: dict, sleep=time.sleep) -> str:
 
 
 def main() -> int:
-    if sys.argv[1:2] != ["wake"]:
+    if len(sys.argv) != 2 or sys.argv[1] not in ("wake", "arm", "decide"):
         print("usage: sprint.py wake  (a Stop hook; the hook input arrives on stdin)", file=sys.stderr)
         return 0
-    message = wake(h.read_stdin_json())
-    if not message:
-        return 0
-    print(message, file=sys.stderr)
-    return 2  # asyncRewake: exit 2 wakes the idle session with the text on stderr
+    return ledger.light_wait(sys.argv[1], __file__, "sprint", arm, decide)
 
 
 if __name__ == "__main__":

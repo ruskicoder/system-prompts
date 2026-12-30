@@ -456,13 +456,20 @@ def unsourced(data: dict) -> str:
 
 # ---------------------------------------------------------------- the turn end
 
+def waiting(data: dict) -> bool:
+    """A spare that only said it is ready: titled as a standby, no tool used yet, and no message handed it the role."""
+    title = history.title_of(data.get("transcript_path"), str(data.get("session_id")))
+    return "standby" in title.lower() and "<cross-session-message" not in str(data.get("prompt") or "") \
+        and not ledger.Ctx(str(data.get("session_id"))).session.get("cwd")  # the tool gate sets it
+
+
 def check(data: dict) -> str:
     """The reason to refuse the turn end: an unread ledger, or a decision or commit without a line."""
     import ask
     if data.get("agent_id"):
         return ""
     render(data)
-    if not member(data):
+    if not member(data) or waiting(data):
         return ""
     sid = str(data.get("session_id"))
     unread = not has_read(data) and ask.turn(data.get("transcript_path"))[3]  # the user started the turn
@@ -522,7 +529,7 @@ def main() -> int:
             # A message gets the board only. The files are rebuilt at a session start and at the turn end.
             path = render(data) if data.get("hook_event_name") == "SessionStart" else ""
             title = history.title_of(data.get("transcript_path"), str(data.get("session_id")))
-            if not title or history.line_of(title) in history.managers(rows):
+            if not title or history.line_of(title) in history.managers(rows) and (path or not waiting(data)):
                 if path:
                     print(f"[harness ledger: read {path} completely with the Read tool before any other tool. The "
                           "hooks refuse other tools until the file is read.]")
