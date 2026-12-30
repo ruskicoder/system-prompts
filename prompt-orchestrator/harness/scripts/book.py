@@ -475,8 +475,11 @@ def check(data: dict) -> str:
         due = [r for r in rows if r["sid"] == sid and r["at"] > since
                and (r["kind"] == "answer" or r["kind"] == "act" and DUE.match(r["text"]))]
         missing = bool(due) and not any(at >= due[0]["at"] for at in added)
-        # During a sprint the user gets a status at least this often. "stop" from the user pauses the rule.
-        late = bool(sprint.settings(str(root_of(data)))) and not ctx.session.get("sprint", {}).get("paused") \
+        # During a sprint the user gets a status at least this often. "stop" from the user pauses the rule, and a
+        # session that stood down owes no status.
+        state_now = ctx.session.get("sprint", {})
+        late = bool(sprint.settings(str(root_of(data)))) \
+            and not (state_now.get("paused") or state_now.get("stood_down")) \
             and time.time() - last_report(data.get("transcript_path")) > REPORT_MINUTES * 60
         state["asks"] = state.get("asks", 0) + 1 if missing or unread or late else 0
         if not (missing or unread or late) or state["asks"] > ASKS:

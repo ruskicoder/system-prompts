@@ -29,6 +29,7 @@ import harness_lib as h
 import ledger
 
 DIALOG = "AskUserQuestion"
+DETACH = "mcp__ccd_session_mgmt__detach_session"
 DEFAULT_WAKE, DEFAULT_EMPTY, DEFAULT_QUESTIONS = 10, 6, "ignore/sprint-questions.md"
 ASK_ME_RE = re.compile(r"\bask me\b", re.I)
 # A reply row can reach the transcript a little after the Stop hooks start.
@@ -221,6 +222,26 @@ def team(data: dict, cfg: dict, now: float | None = None) -> list[dict]:
             if not ledger.Ctx(lead["sid"]).session.get("sprint", {}).get("stood_down")]
 
 
+def linked(sid: str) -> list[dict]:
+    """The sessions this one started and has not detached. The app wakes the starter when one ends a turn."""
+    import history
+    records = history.app_sessions()
+    own = next((r.get("sessionId") for r in records if r["cliSessionId"] == sid), None)
+    gone = ledger.Ctx(sid).session.get("detached", [])
+    return [r for r in records if own and (r.get("spawnedFrom") or {}).get("sessionId") == own
+            and r.get("sessionId") not in gone]
+
+
+def detach_order(sid: str, transcript) -> str:
+    """What an orchestrator that hands over still has to detach, or nothing."""
+    left = linked(sid) if is_orchestrator(sid, transcript) else []
+    if not left:
+        return ""
+    named = "; ".join(f"{focus.clip(str(r.get('title') or ''), 60)} ({r['sessionId']})" for r in left)
+    return (f"these sessions still wake this chat at each turn end: {named}. Send each working lead the "
+            f"successor's id, then call {DETACH} on each session in the list.")
+
+
 def team_note(data: dict, cfg: dict) -> str | None:
     """What the orchestrator must do about the team, or None when each lead is at work."""
     leads = team(data, cfg)
@@ -253,19 +274,29 @@ def on_tool(ctx: ledger.Ctx, data: dict, tool: str) -> tuple[str, str]:
     return "", f"[harness sprint: {clock(cfg, now)}.]"
 
 
-def end_stand_down(sid: str) -> None:
+def is_orchestrator(sid: str, transcript) -> bool:
+    import history
+    import rotation
+    return bool(rotation.ORCHESTRATOR_RE.search(history.title_of(transcript, sid)))
+
+
+def end_stand_down(sid: str, transcript, typed: bool) -> None:
+    """New work ends a stand-down. For an orchestrator only the user's own message does, because late reports of
+    the leads still reach an orchestrator that handed over."""
     with h.lock(sid):
         ctx = ledger.Ctx(sid)
-        if ctx.session.get("sprint", {}).pop("stood_down", None):
+        state = ctx.session.get("sprint", {})
+        if state.get("stood_down") and (typed or not is_orchestrator(sid, transcript)):
+            del state["stood_down"]
             ctx.save()
 
 
 def on_prompt(sid: str, data: dict, prompt: str) -> str:
     """The sprint order with the user's messages. A message from a session or a task changes nothing the
-    user set, and gets the time only. A message from the user or another session ends a stand-down."""
+    user set, and gets the time only."""
     import rotation
     if sid and (rotation.typed(prompt) or "<cross-session-message" in prompt):
-        end_stand_down(sid)
+        end_stand_down(sid, data.get("transcript_path"), rotation.typed(prompt))
     cfg = settings(data.get("cwd"))
     if not cfg or not sid:
         return ""
