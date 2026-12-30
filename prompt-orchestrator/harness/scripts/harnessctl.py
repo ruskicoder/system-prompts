@@ -17,6 +17,7 @@
     harnessctl.py risk --tool Bash --command CMD | --tool Write --file PATH [--cwd DIR]
     harnessctl.py order list | mark demand|rule|question|none WORDS | rule N | done N --proof TEXT | dropped N --proof TEXT
     harnessctl.py ledger add KIND LINE [--quote W] [--evidence REF] [--status S] | show N | path
+    harnessctl.py plan load FILE --day DATE | status | done L-N --proof W | drop L-N | move L-N --at T --quote W | add ... | accept --quote W | keep N
 
 `set-profile` re-renders the installed Claude or Codex agents for the new profile, so agent
 model fields always match the active plan.
@@ -332,6 +333,35 @@ def cmd_ledger(args) -> int:
     return 0 if said[:2] in [f"{k}-" for k in book.KINDS.values()] else 2
 
 
+def cmd_plan(args) -> int:
+    import book
+    import history
+    import plan
+    sid, _ = session_ctx(args)
+    data = {"session_id": sid, "cwd": os.getcwd(), "transcript_path": history.transcript_of(sid)}
+    word = args.words[0] if args.words else ""
+    if args.plan_cmd == "status":
+        print(plan.status(book.folder(data)) or "no plan is loaded")
+        return 0
+    if args.plan_cmd == "load":
+        said = plan.load(data, word, args.day)
+    elif args.plan_cmd in ("done", "drop", "move"):
+        said = plan.change(data, args.plan_cmd, word, args.proof, args.at, args.quote)
+    elif args.plan_cmd == "add":
+        said = plan.add(data, {"time": args.time, "who": args.who, "item": args.item, "proof": args.proof,
+                               "drop": args.drop_rule, "needs": args.needs}, args.quote)
+    elif args.plan_cmd == "accept":
+        said = plan.accept(data, args.quote)
+    else:
+        number = word.lstrip("#")
+        said = plan.keep(data, int(number)) if number.isdigit() else "refused: keep needs the order number"
+    print(said)
+    if said.startswith("refused"):
+        return 2
+    book.render(data)
+    return 0
+
+
 def cmd_risk(args) -> int:
     import risk
     tool_input = {"command": args.command} if args.command is not None else {"file_path": args.file}
@@ -433,6 +463,19 @@ def main(argv=None) -> int:
     p.add_argument("--at", default="", help='for a schedule line: "2026-12-29 19:30"')
     p.add_argument("--full-force", action="store_true", help="for a schedule line: switch sprint mode on until --at")
     p.set_defaults(func=cmd_ledger)
+    p = with_session(sub.add_parser("plan", help="the plan slots of this project"))
+    p.add_argument("plan_cmd", choices=("load", "status", "done", "drop", "move", "add", "accept", "keep"))
+    p.add_argument("words", nargs="*", help="load: the file; done, drop, move: the slot; keep: the order number")
+    p.add_argument("--day", default="", help="load: the date of the first row, 2026-12-30")
+    p.add_argument("--proof", default="", help="done: words copied from the evidence; add: the Proof cell")
+    p.add_argument("--quote", default="", help="words the user typed or answered")
+    p.add_argument("--at", default="", help='move: "21:45", "21:45 to 22:15" or "2026-12-31 08:30"')
+    p.add_argument("--time", default="", help='add: "21:10 to 21:45"')
+    p.add_argument("--who", default="")
+    p.add_argument("--item", default="")
+    p.add_argument("--drop-rule", default="")
+    p.add_argument("--needs", default="", help="add: why the slot needs the user")
+    p.set_defaults(func=cmd_plan)
     p = sub.add_parser("risk", help="print the blast radius of one call")
     p.add_argument("--tool", default="Bash")
     p.add_argument("--command")

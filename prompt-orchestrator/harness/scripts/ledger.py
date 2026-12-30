@@ -5,12 +5,17 @@ write this state. The gate refuses model edits of these files.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import subprocess
+import sys
 import time
 from pathlib import Path
 
 import harness_lib as h
+
+WAIT_STEP = 10  # seconds between two looks for a newer waiter
 
 STATE_FILE = "state.json"
 TABLE_ROWS = 15
@@ -227,6 +232,56 @@ def gates_skipped(ctx: Ctx, cwd) -> bool:
     project in the user config. The stop list and the harness's own files stay protected."""
     chosen = ctx.scope.get("bypass") or h.project_gates(ctx.session.get("home") or cwd)
     return chosen == "off"
+
+
+# ---------------------------------------------------------------- one time texts
+
+def news(session: dict, key: str, text: str) -> bool:
+    """Whether the session has not been told this text under this key. A hook text comes once, and again only
+    after a change. `forget` starts over when a compaction took the text away."""
+    told, mark = session.setdefault("told", {}), hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:16]
+    if told.get(key) == mark:
+        return False
+    told[key] = mark
+    return True
+
+
+def forget(session: dict) -> None:
+    session.pop("told", None)
+
+
+# ---------------------------------------------------------------- the wait of the wake hooks
+
+def light_wait(step: str, script: str, kind: str, arm, decide) -> int:
+    """A wake hook that holds little memory while it waits, and ends when a newer one of the session waits.
+
+    `wake` runs `arm` and `decide` as short child processes, because both load transcripts and app records.
+    The exit code 2 wakes the idle session with the text on stderr."""
+    raw = sys.stdin.read()
+    if step == "arm":
+        print(json.dumps(arm(json.loads(raw or "{}"))))
+        return 0
+    if step == "decide":
+        given = json.loads(raw)
+        print(json.dumps(decide(given["data"], given["armed"])))
+        return 0
+
+    def child(name: str, text: str):
+        done = subprocess.run([sys.executable, "-B", script, name], input=text, stdout=subprocess.PIPE, text=True)
+        return json.loads(done.stdout or "null")
+
+    armed = child("arm", raw)
+    if not armed:
+        return 0
+    data = json.loads(raw)
+    while (left := armed["start"] + armed["seconds"] - time.time()) > 0:
+        time.sleep(min(WAIT_STEP, left))
+        if Ctx(data["session_id"]).session.get(kind, {}).get("token") != armed["token"]:
+            return 0
+    message = child("decide", json.dumps({"data": data, "armed": armed}))
+    if message:
+        print(message, file=sys.stderr)
+    return 2 if message else 0
 
 
 def remember_prompt(scope: dict, words: str) -> None:

@@ -61,24 +61,27 @@ rewrites or checks a rotation. Run the handover without asking.
 
 ## Handover
 
-1. Write a handover file in your shared notes folder, or in the ignored folder of the project. Use these
-   parts.
-   - The state of the user and the standing orders and permissions.
-   - The live state, the current plan and the work queue.
-   - The running sessions with their ids and the open items.
+1. Write a handover file in your shared notes folder, or in the ignored folder of the project. With an
+   `ignore/ledger/LEDGER.md` in the project, the file holds 8 KB at most, in these parts.
+   - The live state.
+   - The running sessions with their ids.
    - The timers to create again.
-   - What worked, what failed and the work method.
+
+   The ledger holds the user's rules, the open demands, the plan and the decisions. Add a missing line to the
+   ledger, and do not copy the ledger. Without a ledger, the file also holds the user's state, the standing
+   orders and permissions, the plan, the work queue, the open items, what worked and what failed.
 2. Get the successor. With a waiting successor, send the successor the handover path and your session id
    with `SendMessage`. Without a waiting successor, call `start_session` with `initiation` `user_asked`, a fresh
    context, `use_worktree` false and the next name, so "Orchestrator 16" follows "Orchestrator 15". The brief
-   names the new session, tells the new session to read the handover file first, and gives your session id.
+   names the new session, tells the new session to read the ledger and the handover file and no other file
+   first, and gives your session id.
 3. Call `detach_session` with the new session id, and delete your own timers.
 4. As an orchestrator, send the new session id to the team leads you started, then call `detach_session` on
    those leads. The app wakes the starter when a linked lead ends a turn. The output of `sprint stand-down`
    lists the sessions that are still linked.
 5. Keep the old chat.
 
-On takeover, the successor reads the handover file, adds a "Taken" line to the file, sends the predecessor
+On takeover, the successor reads the ledger and the handover file, opens other files by the ledger links, adds a "Taken" line to the file, sends the predecessor
 one message and creates the timers.
 
 ## Waiting successor
@@ -141,8 +144,8 @@ questions = "ignore/sprint-questions.md"
 
 While the deadline is ahead, the hooks do the following.
 
-1. Give the time and the time left with the user's messages, and at `wake_minutes` intervals during tool work.
-   Messages from other sessions get the time only, and get no line after the user said "stop".
+1. Give the sprint order once, and again after a new deadline or a compaction. Give the time left at full hours
+   and at 30 and 10 minutes before the end. After the user said "stop", give no line.
 2. Refuse the end of the orchestrator's turn once while the user's own work is open and the team sits idle.
    Open work is an open demand, or a deadline that is overdue or less than 2 hours away. Steps and ideas a
    session wrote itself do not count, and a team lead is not refused. The team sits idle when a lead has been
@@ -162,7 +165,10 @@ the question to the manager. The manager shows the open lines in the next-step b
 **Stand down.** After a handover, or with nothing left to do, run `harnessctl.py sprint stand-down`. The wake
 message gives the full command with the session id. `sprint off` ends the sprint for the project. For team leads,
 the new message from the user or from another session ends the stand-down. For orchestrators, only a message the
-user typed ends the stand-down. Sessions that stood down owe no 30-minute status.
+user typed ends the stand-down.
+
+**Board and answers.** The orchestrator titled "(standby)" gets the board and the stop checks from the handover
+message on. Answers in a question dialog enter the demand list like typed messages and need a mark.
 
 **Lead successors.** On a typed message, the orchestrator gets the list of team leads past 50% context with no
 waiting successor, because the app starts a session on a typed turn only. The successor is titled with the next
@@ -198,16 +204,41 @@ warning. No start is refused.
 ## Ledger and demands
 
 **Ledger.** In projects with more than one working session, the hooks keep `ignore/ledger/` in the project.
-The file `LEDGER.md` holds the capsule, the user's rules word for word, open demands, the schedule, threads,
+The file `LEDGER.md` holds the capsule, the user's rules word for word, open demands, the plan, the schedule, threads,
 problems, decisions and the next move. The day files `turns/DATE.md` hold the full conversation. Ledger items link
 to a day-file line, a code line, a commit or a pull request. Sessions of an orchestrator line read the whole
 `LEDGER.md` before other tools and again after a compaction.
 
-**Board and schedule.** Messages to a line session carry one block of at most 600 characters with the time left,
-open demands, deadlines with overdue ones marked and silent team leads. The command
+**One time.** The hooks print the board, the demand list, the sprint order, the focus block and the successor line
+once, and again only after a change or a compaction. For the current state, run `plan status`, `order list`,
+`sprint status` or read `LEDGER.md`.
+
+**Board and schedule.** After a change, a message to a line session carries one block of at most 900 characters with the time left,
+the plan slots around the clock, open demands, deadlines with overdue ones marked and silent team leads. The command
 `ledger add schedule "<what>" --at "<date time>" --quote "<words>"` files a deadline, and `--full-force` switches
-sprint mode on until the date. During a sprint the turn end is refused when the last status recap is older than 30
-minutes. The demand list is shown again only when the list changed.
+sprint mode on until the date. No hook forces a status by the clock.
+
+**Plan.** The planner writes one Markdown table in this form. Run `harnessctl.py plan load <file> --day 2026-12-30`
+in the orchestrator. The command copies the rows word for word into slots `L-1`, `L-2` and so on.
+
+| Time | Who | Item | Proof | Drop rule | Needs the user |
+|---|---|---|---|---|---|
+| 21:10 to 21:45 | F4, user | image pull and first start | `Healthy` | after 23:00, out | panel password |
+
+- Rows have one start and one end. One time alone means 30 minutes. One bad row refuses the whole load and is named.
+- The Who cell with "user", or a filled last cell, gives work to the user, and then the last cell holds the reason.
+- After a change of the file, load the file again. Unchanged rows keep their number and state, and open slots that
+  the file no longer holds are named as replaced.
+- `plan done L-14 --proof "<words>"` needs 8 characters or more from a tool result or a session report after the
+  load. `plan drop L-14`, `plan move L-14 --at 22:15 --quote "<words>"` and `plan add` change the plan, and a move
+  or a new slot needs the user's words.
+- The turn end is refused once for a slot that ended without proof, for a step that waits 15 minutes for a user who
+  typed nothing in the chat, for user rows without the user's yes (`plan accept --quote "<words>"`), and for a new
+  demand, rule or deadline (`plan keep <order>` when no slot changes).
+- The hook shows the user a status once after a slot changed state. `plan status` prints the same text on demand, for
+  example when the user asks for the schedule. Do not write a second status, and file a fault with
+  `ledger add problem`.
+- The checks act for the session line that loaded the plan. Waiting standbys and sessions that stood down get none.
 
 **Adding lines.** Run `harnessctl.py ledger add summary|rule|thread|problem|decision|next|schedule|proposal "<line>"` with
 `--quote`, `--evidence`, `--why`, `--status` and `--replaces`. The script refuses a quote the user did not type and
@@ -219,7 +250,7 @@ request has no line. The layout follows the `recall` and `show-me-your-work` ski
 runs `harnessctl.py order mark demand|rule|question|deadline|none "<words>"` with exact words from the message. Keyword
 matching is not used. The turn end asks for a missing mark at most 3 times. Questions are answered when the turn ends.
 The standing order with no end is a rule, and the open list holds no rule. `mark rule` or `order rule N` moves the
-words to the ledger rules. Once, unmarked messages older than 24 hours leave the open list.
+words to the ledger rules. Unmarked messages older than 24 hours leave the open list.
 The stop hooks ask for no dialog on a turn the user did not start, and "nothing wakes me" from the user ends the
 order wakes.
 

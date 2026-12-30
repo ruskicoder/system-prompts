@@ -4,13 +4,15 @@ it links to.
     LEDGER.md          generated: capsule, the user's rules, open demands, threads, problems, decisions, next move
     turns/DATE.md      the full conversation of a day, one numbered line per row
     items.jsonl        the lines sessions added, append only; a new item replaces an old one
+    plan-state.json    which plan texts were asked, and when the last status was shown (plan.py)
 
 The layout follows the `recall` and `show-me-your-work` skills of cursor/plugins pstack (MIT, Lauren Tan).
 Every item links to a row, a file line, a commit or a pull request that resolves.
 
     book.py brief      SessionStart hook: refresh the files and name the ledger to read
     book.py gate       PreToolUse hook: an orchestrator reads the whole ledger before any other tool
-    book.py check      Stop hook: the read, and a line for each dialog answer, commit or pull request
+    book.py check      Stop hook: the read, a line for each dialog answer, commit or pull request, the plan slots
+                       that need an answer, and the plan status shown to the user
 """
 from __future__ import annotations
 
@@ -25,7 +27,6 @@ import time
 import harness_lib as h
 import history
 import ledger
-import rotation
 import sprint
 
 KINDS = {"summary": "S", "rule": "R", "thread": "T", "problem": "P", "decision": "D", "next": "N", "schedule": "A",
@@ -37,7 +38,8 @@ STATUS = ("merged", "open PR", "in flight", "verified, uncommitted", "reverted",
 CAP = 40_000  # characters of LEDGER.md, about 10k tokens: one Read call takes the whole file
 LINE, ASKS, NEWEST = 200, 3, 5
 NOTE_DEPTH = 3  # folders below ignore/ that the note list looks into
-BOARD, SILENT_MINUTES, SILENT_HOURS, REPORT_MINUTES = 600, 15, 6, 30
+BOARD, SILENT_MINUTES, SILENT_HOURS = 900, 15, 6
+BOARD_NOISE = re.compile(r"now \d\d/\d\d \d\d:\d\d|, \d+ h \d+ min left|, unmarked \d+| \| silent: .*$")
 DUE = re.compile(r"^ran .*(?:git (?:-C \S+ )?(?:commit|merge)|gh pr (?:create|merge))\b")
 
 
@@ -249,6 +251,7 @@ def session_files(here) -> list[str]:
 
 def render(data: dict) -> str:
     """Write the day files and LEDGER.md. Returns the path of LEDGER.md."""
+    import plan
     here = ready(data)
     rows = history.load(history.keep(data))
     with h.lock(f"book-{h.safe_name(str(here))[-80:]}", timeout=8.0, stale=60.0):
@@ -266,6 +269,7 @@ def render(data: dict) -> str:
                 "words>\" --evidence <path:line|commit|#PR>`."]
         fixed = [("Capsule", of("summary", NEWEST)), ("The user's rules, word for word", of("rule")),
                  ("Open demands", demand_lines(data, here, places, rows)),
+                 ("Plan", plan.ledger_lines(here, places)),
                  ("Schedule", [f"{entry_line(i, here, places)} **due {stamp(i['due'])}**" for i in schedule(current)]),
                  ("Next move", of("next", 1))]
         growing = [("Threads", of("thread")), ("Problems", of("problem", NEWEST)), ("Decisions", of("decision")),
@@ -282,7 +286,7 @@ def render(data: dict) -> str:
             longest.pop(0)  # the oldest line of the longest part stays in items.jsonl
             dropped += 1
         out = list(head)
-        for title, lines in fixed[:4] + growing + fixed[4:] + tail:
+        for title, lines in fixed[:-1] + growing + fixed[-1:] + tail:
             out += ["", f"## {title}", *(lines or ["- none"])]
         if dropped:
             out += ["", f"{dropped} older lines are in [items.jsonl](items.jsonl)."]
@@ -315,8 +319,9 @@ def silent(data: dict, rows: list[dict], now: float) -> list[str]:
 
 
 def board(data: dict, now: float | None = None) -> str:
-    """Time, open demands, deadlines and silent team leads in one short block."""
+    """Time, plan slots, open demands, deadlines and silent team leads in one short block."""
     import orders
+    import plan
     now = now or time.time()
     root = root_of(data)
     cfg = sprint.settings(str(root))
@@ -324,7 +329,8 @@ def board(data: dict, now: float | None = None) -> str:
     open_ = [o for o in orders.read(data.get("cwd"), data.get("transcript_path"))["orders"]
              if o["status"] in ("open", "unmarked")]
     marked = [o for o in open_ if o["status"] == "open"]
-    parts_ = [f"harness board: {clock}",
+    slots = plan.board(folder(data), now)
+    parts_ = [f"harness board: {clock}", *([slots] if slots else []),
               f"open demands {len(marked)}, unmarked {len(open_) - len(marked)}"
               + "".join(f"; O-{o['id']} {o['text'][:45]}" for o in marked[:3])]
     due = schedule(alive(folder(data)))[:3]
@@ -337,19 +343,15 @@ def board(data: dict, now: float | None = None) -> str:
     return f"[{' | '.join(parts_)}]"[:BOARD - 1] + ("]" if len(' | '.join(parts_)) + 2 > BOARD - 1 else "")
 
 
-def last_report(transcript) -> float:
-    try:
-        lines, _ = rotation.tail_lines(transcript, 4 * 1024 * 1024)
-    except (OSError, TypeError):
-        return 0.0
-    for entry in rotation.entries(lines):
-        if entry.get("type") != "assistant" or entry.get("isSidechain"):
-            continue
-        for block in (entry.get("message") or {}).get("content") or []:
-            if isinstance(block, dict) and block.get("type") == "tool_use" \
-                    and str(block.get("name", "")).endswith("__wrap_up"):
-                return history.stamp(entry.get("timestamp"))
-    return 0.0
+def board_news(data: dict, text: str) -> bool:
+    """Whether the board says something new to this session. The clock, the number of unmarked messages and the
+    silent leads change on their own and are no news."""
+    sid = str(data.get("session_id"))
+    with h.lock(sid):
+        ctx = ledger.Ctx(sid)
+        fresh = ledger.news(ctx.session, "board", BOARD_NOISE.sub("", text))
+        ctx.save()
+    return fresh
 
 
 # ---------------------------------------------------------------- the forced read
@@ -456,18 +458,25 @@ def unsourced(data: dict) -> str:
 
 # ---------------------------------------------------------------- the turn end
 
+def waiting(data: dict) -> bool:
+    """A spare that only said it is ready: titled as a standby, no tool used yet, and no message handed it the role."""
+    title = history.title_of(data.get("transcript_path"), str(data.get("session_id")))
+    return "standby" in title.lower() and "<cross-session-message" not in str(data.get("prompt") or "") \
+        and not ledger.Ctx(str(data.get("session_id"))).session.get("cwd")  # the tool gate sets it
+
+
 def check(data: dict) -> str:
     """The reason to refuse the turn end: an unread ledger, or a decision or commit without a line."""
     import ask
     if data.get("agent_id"):
         return ""
     render(data)
-    if not member(data):
+    if not member(data) or waiting(data):
         return ""
     sid = str(data.get("session_id"))
     unread = not has_read(data) and ask.turn(data.get("transcript_path"))[3]  # the user started the turn
     rows = history.load(history.record_path(data.get("cwd"), data.get("transcript_path")))
-    added = [i["at"] for i in items(folder(data)) if i["sid"] == sid]
+    added = [i["at"] for i in items(folder(data)) if i["sid"] == sid and not i["kind"].startswith("slot")]
     with h.lock(sid):
         ctx = ledger.Ctx(sid)
         state = ctx.session.setdefault("book", {})
@@ -475,23 +484,14 @@ def check(data: dict) -> str:
         due = [r for r in rows if r["sid"] == sid and r["at"] > since
                and (r["kind"] == "answer" or r["kind"] == "act" and DUE.match(r["text"]))]
         missing = bool(due) and not any(at >= due[0]["at"] for at in added)
-        # During a sprint the user gets a status at least this often. "stop" from the user pauses the rule, and a
-        # session that stood down owes no status.
-        state_now = ctx.session.get("sprint", {})
-        late = bool(sprint.settings(str(root_of(data)))) \
-            and not (state_now.get("paused") or state_now.get("stood_down")) \
-            and time.time() - last_report(data.get("transcript_path")) > REPORT_MINUTES * 60
-        state["asks"] = state.get("asks", 0) + 1 if missing or unread or late else 0
-        if not (missing or unread or late) or state["asks"] > ASKS:
+        state["asks"] = state.get("asks", 0) + 1 if missing or unread else 0
+        if not (missing or unread) or state["asks"] > ASKS:
             state.update(noted=time.time(), asks=0)
             ctx.save()
             return ""
         ctx.save()
     if unread:
         return f"harness ledger: read {folder(data) / 'LEDGER.md'} completely, then answer."
-    if late and not missing:
-        return (f"harness sprint: the user had no status for {REPORT_MINUTES} minutes. {board(data)} Give the status "
-                "in the wrap_up recap: what moved, what is open, what comes next. Then end the turn.")
     named = "; ".join(r["text"][:80] for r in due[:3])
     return (f"harness ledger: this turn holds a dialog answer, a commit or a pull request with no ledger line "
             f"({named}). Add one with `{h.ctl()} ledger add decision|thread \"<line>\" --quote \"<words>\" "
@@ -513,20 +513,26 @@ def main() -> int:
     elif action == "check":
         rows = history.load(history.keep(data))
         if any(r.get("kind") == "report" for r in rows):  # one session works alone: no ledger
-            reason = check(data)
+            import plan
+            reason = "\n".join(part for part in (check(data), plan.check(data)) if part)
+            shown = "" if reason else plan.report(data)  # a refused turn goes on, so its status comes later
             if reason:
                 print(json.dumps({"decision": "block", "reason": reason}))
+            elif shown:
+                print(json.dumps({"systemMessage": shown}))
     else:
         rows = history.load(history.keep(data))
         if any(r.get("kind") == "report" for r in rows):
             # A message gets the board only. The files are rebuilt at a session start and at the turn end.
             path = render(data) if data.get("hook_event_name") == "SessionStart" else ""
             title = history.title_of(data.get("transcript_path"), str(data.get("session_id")))
-            if not title or history.line_of(title) in history.managers(rows):
+            if not title or history.line_of(title) in history.managers(rows) and (path or not waiting(data)):
                 if path:
                     print(f"[harness ledger: read {path} completely with the Read tool before any other tool. The "
                           "hooks refuse other tools until the file is read.]")
-                print(board(data))
+                text = board(data)
+                if board_news(data, text) or path:
+                    print(text)
     return 0
 
 

@@ -22,14 +22,17 @@ STANDBY_PCT = 30  # from here a coordinating session is told to keep an idle suc
 LEAD_PCT = 50  # from here a team lead gets a waiting successor on the user's next message
 TAIL_SIZES = (512 * 1024, 4 * 1024 * 1024, 16 * 1024 * 1024)
 HOW = ("Rotate now, without asking. Hand over the way an orchestrator does by hand. First, write a handover file in "
-       "your shared notes folder, or in the ignored folder of the project. Put in the file the user's state, the "
-       "standing orders and permissions, the live state, the current plan, the work queue, the running sessions "
-       "with their ids, the open items, the timers to create again, what worked, what failed and the work method. "
-       "Second, get the successor. If an idle successor of yours is waiting, send the successor the handover path and "
-       "your session id with SendMessage, which works on every kind of turn. Without a waiting successor, "
+       "your shared notes folder, or in the ignored folder of the project. Put in the file the live state, the running "
+       "sessions with their ids and the timers to create again, 8 KB at most. The successor reads ignore/ledger/LEDGER.md "
+       "for the user's rules, the open demands, the plan and the decisions, so add a missing line to the ledger and do "
+       "not copy the ledger. In a project without that ledger, the file also holds the user's state, the standing "
+       "orders and permissions, the plan, the work queue, the open items, what worked and what failed. Second, get the "
+       "successor. If an idle successor of yours is waiting, send the successor the handover path and your session id "
+       "with SendMessage, which works on every kind of turn. Without a waiting successor, "
        "call mcp__ccd_session__start_session with initiation \"user_asked\", context \"fresh\", use_worktree false "
        "and the next name (\"Orchestrator 16\" follows \"Orchestrator 15\"). The brief names the new session, "
-       "tells the new session to read the handover file first, and gives your session id. Third, call "
+       "tells the new session to read the ledger and the handover file and no other file first, and gives your session "
+       "id. Third, call "
        "detach_session with the new session id, and delete your own timers. An orchestrator also sends each team lead "
        "it started the new session id and then calls detach_session on that lead, because the app wakes this chat at "
        "each turn end of a lead that is still linked. Keep this chat. The app refuses a start "
@@ -196,8 +199,8 @@ def levels(cfg: dict) -> tuple[list, float]:
 
 def notice(ctx: ledger.Ctx, data: dict, cfg: dict, where: str) -> str:
     """The text for one hook (`tool`, `prompt` or `stop`), or empty. A warning prints once. Past the
-    rotation point each hook speaks once, and again after REPEAT_STEP more points. A session that works with
-    other sessions gets the notice on each typed message, because automated turns use up the single notice."""
+    rotation point each hook speaks once, and again after REPEAT_STEP more points. In a session that works with
+    other sessions, typed messages count apart, so an automated turn does not use up the user's notice."""
     tokens, model = context_usage(data.get("transcript_path") or ctx.session.get("transcript"))
     if not tokens:
         return ""
@@ -208,15 +211,18 @@ def notice(ctx: ledger.Ctx, data: dict, cfg: dict, where: str) -> str:
     lead = where == "prompt" and ctx.session.get("coordinates") and typed(str(data.get("prompt") or ""))
     size = f"context {pct:.0f}% of {window} tokens"
     if pct >= point:
-        last = rot.get(where)
-        if not lead and last is not None and pct < last + REPEAT_STEP:
+        hook = "typed" if lead else where
+        last = rot.get(hook)
+        if last is not None and pct < last + REPEAT_STEP:
             return ""
-        rot[where] = pct
+        rot[hook] = pct
         return f"[harness rotation: {size}, past the rotation point of {point:.0f}%. {HOW}]"
-    standby = STANDBY if lead and pct >= STANDBY_PCT else ""
+    standby = STANDBY if lead and pct >= STANDBY_PCT and ledger.news(ctx.session, "standby", STANDBY) else ""
     if lead:
         with contextlib.suppress(Exception):  # the team list never costs the session its own notice
-            standby = "\n".join(part for part in (standby, lead_standbys(data, cfg)) if part)
+            near = lead_standbys(data, cfg)
+            if near and ledger.news(ctx.session, "lead standbys", re.sub(r"\d+%", "", near)):
+                standby = "\n".join(part for part in (standby, near) if part)
     if pct < (warns[0] if warns else point):
         rot.clear()
         return standby

@@ -187,7 +187,9 @@ def governance_prompt(ctx: ledger.Ctx, data: dict, prompt: str) -> list[str]:
         ctx.scope["intent_off"] = True
         out.append("[harness intent: off for this work.]")
     out += user_reply(ctx, words, cwd)
-    out.append(focus_reminder(ctx, words, cwd))
+    block = focus_reminder(ctx, words, cwd)
+    if block and (ledger.news(ctx.session, "focus", block) or ctx.session.get("focus_turn", {}).get("status")):
+        out.append(block)  # after a change, or when the user asks for the status
     out.append(replay(ctx))
     if rotation.enabled(ctx, cwd):
         out.append(rotation.notice(ctx, data, cfg, "prompt"))
@@ -201,6 +203,8 @@ def governance_start(ctx: ledger.Ctx, data: dict) -> list[str]:
         ctx.session.setdefault("grace", False)
     if source == "compact":
         ctx.rot.clear()
+    if source in ("compact", "clear"):  # the texts left the context
+        ledger.forget(ctx.session)
     return []
 
 
@@ -223,6 +227,7 @@ def main() -> int:
         return 0
     sid = data.get("session_id") or ""
     session = h.load_session(sid)
+    before = dict(session)
     prompt = data.get("prompt") or data.get("user_input") or ""
     out = []
 
@@ -258,7 +263,7 @@ def main() -> int:
 
     session["last_mode"] = mode["mode"]
     if sid:
-        h.save_session(sid, session)
+        h.update_session(sid, {k: v for k, v in session.items() if before.get(k) != v})
     if provider == "claude" and action == "prompt":
         try:
             out.append(sprint.on_prompt(sid, data, prompt))

@@ -148,8 +148,9 @@ def title_of(transcript, sid: str) -> str:
 
 
 def line_of(title: str) -> str:
-    """"Orchestrator 31" and "Lead (rotated 2026-12-28)" belong to the lines "Orchestrator" and "Lead"."""
+    """"Orchestrator 31 (standby)" and "Lead (rotated 2026-12-28)" belong to the lines "Orchestrator" and "Lead"."""
     title = re.sub(r"\s*\((?:rotated|rotation)[^)]*\)", "", title or "")
+    title = re.sub(r"\s*\([^)]*\)\s*$", "", title)
     return re.sub(r"\s+\d+$", "", title).strip()
 
 

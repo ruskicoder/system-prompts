@@ -15,7 +15,6 @@ exact words from the message: no keyword decides what a message is, and no rewri
 from __future__ import annotations
 
 import glob
-import hashlib
 import json
 import sys
 import time
@@ -87,14 +86,15 @@ def sync(data: dict, now: float | None = None) -> dict:
         if not book.get("brought"):
             bring_over(book, cwd, transcript)
             book["brought"] = True
-        if not book.get("aged"):  # once: old messages nobody marked leave the open list, the record keeps the words
-            for old in book["orders"]:
-                if old["status"] == "unmarked" and old["at"] < (now or time.time()) - OLD_UNMARKED:
-                    old["status"] = "old"
-            book["aged"] = True
+        if not book.get("answers"):  # dialog answers count from the first run of this version, older ones stay out
+            book["answers"] = (now or time.time()) - 3600
+        for old in book["orders"]:  # old messages nobody marked leave the open list, the record keeps the words
+            if old["status"] == "unmarked" and old["at"] < (now or time.time()) - OLD_UNMARKED:
+                old["status"] = "old"
         held = {key(o["at"], o.get("message", o["text"])) for o in book["orders"]}
         for made in rows:
-            if made["kind"] == "you" and made["at"] >= book["since"] and key(made["at"], made["text"]) not in held:
+            since = {"you": book["since"], "answer": max(book["since"], book["answers"])}.get(made["kind"])
+            if since is not None and made["at"] >= since and key(made["at"], made["text"]) not in held:
                 held.add(key(made["at"], made["text"]))
                 entry(book, made["at"], made["sid"], made["text"], made["text"], "unmarked")
         h.write_json(path_of(cwd, transcript), book)
@@ -137,17 +137,34 @@ def listing(book: dict, typed: bool = False) -> str:
     return "\n".join(lines)[:9500]
 
 
-def repeats(sid: str, text: str) -> bool:
-    """Whether this session already has this list."""
-    digest = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()
+def prompt_text(sid: str, book: dict, typed: bool) -> str:
+    """The whole list once per session. Later, one short line for a typed message, and the demands that other
+    sessions changed. `order list` prints the list on demand."""
+    current = {str(o["id"]): o["status"] for o in book["orders"]}
     with h.lock(sid):
         ctx = ledger.Ctx(sid)
         state = ctx.session.setdefault("orders", {})
-        if state.get("shown") == digest:
-            return True
-        state["shown"] = digest
+        seen, state["seen"] = state.get("seen"), current
         ctx.save()
-    return False
+    if seen is None:
+        return listing(book, typed)
+    lines = []
+    if typed:
+        lines.append(f"[harness demands: mark this message with `{h.ctl()} order mark {'|'.join(MARKS)} "
+                     "\"<its exact words>\"`.]")
+    changed = [o for o in book["orders"] if o["sid"] != sid and o["status"] in ("open", "rule") + VERBS
+               and seen.get(str(o["id"])) != o["status"]]
+    if changed:
+        lines += ["[harness demands: changed by another session.]", *(one_line(o) for o in changed[-SHOW_OPEN:])]
+    return "\n".join(lines)
+
+
+def forget(sid: str) -> None:
+    """After a compaction the list left the context, so the next message brings the whole list again."""
+    with h.lock(sid):
+        ctx = ledger.Ctx(sid)
+        ctx.session.get("orders", {}).pop("seen", None)
+        ctx.save()
 
 
 def mark(data: dict, kind: str, quote: str) -> str:
@@ -321,35 +338,49 @@ def check(data: dict) -> str:
 
 # ---------------------------------------------------------------- the watchdog
 
+def idle_orders(data: dict) -> list[dict]:
+    """The open orders of a session the user last typed to. None for a session that was stopped or stood down."""
+    import ask
+    sid, cwd, transcript = data.get("session_id"), data.get("cwd"), data.get("transcript_path")
+    rows = history.load(history.record_path(cwd, transcript))
+    typed = [r for r in rows if r.get("kind") == "you"]
+    if not typed or typed[-1]["sid"] != sid or ask.stopped(typed[-1]["text"]) or ask.quiet(typed[-1]["text"]):
+        return []
+    if ledger.Ctx(sid).session.get("sprint", {}).get("stood_down"):
+        return []
+    return [o for o in read(cwd, transcript)["orders"] if o["status"] == "open"]
+
+
 def wake(data: dict, sleep=time.sleep) -> str:
     """Wake the session the user last typed to, when it sits idle with open orders. A sprint has its own wake."""
-    import ask
+    armed = arm(data)
+    if not armed:
+        return ""
+    sleep(armed["seconds"])
+    return decide(data, armed)
+
+
+def arm(data: dict) -> dict:
+    """The mark of one wait, or nothing when the session needs no wake. A newer wait replaces the mark."""
     import sprint
-    sid, cwd = data.get("session_id"), data.get("cwd")
-    if not sid or data.get("agent_id") or sprint.settings(cwd):
-        return ""
-
-    def waiting():
-        transcript = data.get("transcript_path")
-        rows = history.load(history.record_path(cwd, transcript))
-        typed = [r for r in rows if r.get("kind") == "you"]
-        if not typed or typed[-1]["sid"] != sid or ask.stopped(typed[-1]["text"]) or ask.quiet(typed[-1]["text"]):
-            return []
-        if ledger.Ctx(sid).session.get("sprint", {}).get("stood_down"):
-            return []
-        return [o for o in read(cwd, transcript)["orders"] if o["status"] == "open"]
-
-    if not waiting():
-        return ""
-    token, start = time.time_ns(), time.time()
+    sid = data.get("session_id")
+    if not sid or data.get("agent_id") or sprint.settings(data.get("cwd")) or not idle_orders(data):
+        return {}
+    armed = {"token": time.time_ns(), "start": time.time(), "seconds": WAKE_MINUTES * 60}
     with h.lock(sid):
         ctx = ledger.Ctx(sid)
-        ctx.session.setdefault("orders", {})["token"] = token
+        ctx.session.setdefault("orders", {})["token"] = armed["token"]
         ctx.save()
-    sleep(WAKE_MINUTES * 60)
-    if sprint.busy_since(data.get("transcript_path"), start):
+    return armed
+
+
+def decide(data: dict, armed: dict) -> str:
+    """The wake message after the wait, or nothing."""
+    import sprint
+    sid, token = data.get("session_id"), armed["token"]
+    if sprint.busy_since(data.get("transcript_path"), armed["start"]):
         return ""
-    open_ = waiting()
+    open_ = idle_orders(data)
     with h.lock(sid):
         ctx = ledger.Ctx(sid)
         state = ctx.session.get("orders", {})
@@ -367,20 +398,21 @@ def wake(data: dict, sleep=time.sleep) -> str:
 
 def main() -> int:
     action = sys.argv[1] if len(sys.argv) > 1 else ""
-    if h.gates_off() or action not in ("show", "check", "wake"):
+    if h.gates_off() or action not in ("show", "check", "wake", "arm", "decide"):
         return 0
+    if action in ("wake", "arm", "decide"):
+        return ledger.light_wait(action, __file__, "orders", arm, decide)
     data = h.read_stdin_json()
     if not data.get("session_id") or data.get("agent_id"):
         return 0
     if action == "show":
         book = sync(data)  # the ledger hooks give the list at a session start
+        if data.get("source") in ("compact", "clear"):
+            forget(data["session_id"])
         if data.get("hook_event_name") == "UserPromptSubmit" and book["since"]:
-            typed = rotation.typed(str(data.get("prompt", "")))
-            text = listing(book, typed)
-            if text and not repeats(data["session_id"], listing(book)):
+            text = prompt_text(data["session_id"], book, rotation.typed(str(data.get("prompt", ""))))
+            if text:
                 print(text)
-            elif typed:
-                print(f"[harness demands: mark the message the user typed in this turn before you finish. {how_to_mark()}]")
     elif action == "check":
         reason = check(data)
         said = {"decision": "block", "reason": reason} if reason else {}
@@ -390,11 +422,6 @@ def main() -> int:
             said["systemMessage"] = warning
         if said:
             print(json.dumps(said))
-    else:
-        message = wake(data)
-        if message:
-            print(message, file=sys.stderr)
-            return 2
     return 0
 
 
