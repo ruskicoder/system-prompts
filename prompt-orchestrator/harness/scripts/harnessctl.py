@@ -229,9 +229,13 @@ def cmd_sprint(args) -> int:
         if stands:
             import history
             import resources
-            items = resources.unanswered(sid, history.transcript_of(sid))
+            transcript = history.transcript_of(sid)
+            items = resources.unanswered(sid, transcript)
             if items:
                 print(f"leftovers to remove or keep with a reason: {resources.show(items)}")
+            order = sprint.detach_order(sid, transcript)
+            if order:
+                print(order)
         return 0
     if args.sprint_cmd in ("on", "off"):
         if args.sprint_cmd == "on" and sprint.deadline(args.until) is None:

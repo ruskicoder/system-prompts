@@ -73,7 +73,10 @@ rewrites or checks a rotation. Run the handover without asking.
    context, `use_worktree` false and the next name, so "Orchestrator 16" follows "Orchestrator 15". The brief
    names the new session, tells the new session to read the handover file first, and gives your session id.
 3. Call `detach_session` with the new session id, and delete your own timers.
-4. Keep the old chat.
+4. As an orchestrator, send the new session id to the team leads you started, then call `detach_session` on
+   those leads. The app wakes the starter when a linked lead ends a turn. The output of `sprint stand-down`
+   lists the sessions that are still linked.
+5. Keep the old chat.
 
 On takeover, the successor reads the handover file, adds a "Taken" line to the file, sends the predecessor
 one message and creates the timers.
@@ -157,8 +160,9 @@ While the deadline is ahead, the hooks do the following.
 the question to the manager. The manager shows the open lines in the next-step box.
 
 **Stand down.** After a handover, or with nothing left to do, run `harnessctl.py sprint stand-down`. The wake
-message gives the full command with the session id. `sprint off` ends the sprint for the project. The new message
-from the user or from another session ends the stand-down.
+message gives the full command with the session id. `sprint off` ends the sprint for the project. For team leads,
+the new message from the user or from another session ends the stand-down. For orchestrators, only a message the
+user typed ends the stand-down. Sessions that stood down owe no 30-minute status.
 
 **Lead successors.** On a typed message, the orchestrator gets the list of team leads past 50% context with no
 waiting successor, because the app starts a session on a typed turn only. The successor is titled with the next

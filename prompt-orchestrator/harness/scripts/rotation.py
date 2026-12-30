@@ -30,7 +30,9 @@ HOW = ("Rotate now, without asking. Hand over the way an orchestrator does by ha
        "call mcp__ccd_session__start_session with initiation \"user_asked\", context \"fresh\", use_worktree false "
        "and the next name (\"Orchestrator 16\" follows \"Orchestrator 15\"). The brief names the new session, "
        "tells the new session to read the handover file first, and gives your session id. Third, call "
-       "detach_session with the new session id, and delete your own timers. Keep this chat. The app refuses a start "
+       "detach_session with the new session id, and delete your own timers. An orchestrator also sends each team lead "
+       "it started the new session id and then calls detach_session on that lead, because the app wakes this chat at "
+       "each turn end of a lead that is still linked. Keep this chat. The app refuses a start "
        "on a turn the user did not type. After a refusal, a session with a parent sends the parent the handover path "
        "and asks for a successor. A session without a parent keeps working and starts the successor on the next "
        "message from the user. If you already started the successor, ignore this notice.")
@@ -116,8 +118,11 @@ def enabled(ctx: ledger.Ctx, cwd) -> bool:
 # ---------------------------------------------------------------- the notice
 
 def seen_tool(ctx: ledger.Ctx, tool: str, tool_input: dict) -> None:
-    """Remember a session that starts sessions or messages them: an orchestrator or a lead."""
+    """Remember a session that starts sessions or messages them, an orchestrator or a lead, and what it detached.
+    The app's own record keeps the starter after a detach."""
     target = str(tool_input.get("to") or tool_input.get("session_id") or "")
+    if tool == "mcp__ccd_session_mgmt__detach_session" and target not in ctx.session.setdefault("detached", []):
+        ctx.session["detached"].append(target)
     if tool == "mcp__ccd_session__start_session" or (
             tool in ("SendMessage", "mcp__ccd_session_mgmt__send_message") and target.startswith("local_")):
         ctx.session["coordinates"] = True

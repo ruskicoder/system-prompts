@@ -94,6 +94,39 @@ class Team(Gov):
         self.prompt('<cross-session-message from="local_1">next task</cross-session-message>', sid="lead1")
         self.assertNotIn("stood_down", self.ctx("lead1").session.get("sprint", {}))
 
+    def orchestrator(self):
+        self.write_transcript(20_000, started=time.time() - 120,
+                              extra=[{"type": "custom-title", "customTitle": "Orchestrator 4"}])
+
+    def test_a_late_report_keeps_the_stand_down_of_an_orchestrator(self):
+        self.orchestrator()
+        self.lead("lead1", "Team lead B1: panel", [said(time.time() - 1800)])
+        self.assertIn("Idle team leads", self.refusal())
+        self.assertEqual(0, self.ctl("sprint", "stand-down").returncode)
+        self.prompt('<cross-session-message from="local_1">late report</cross-session-message>')
+        self.assertEqual("", self.refusal())
+        self.prompt("take the work back")
+        self.assertIn("Idle team leads", self.refusal())
+
+    def test_a_stand_down_names_the_sessions_still_linked(self):
+        self.orchestrator()
+        app = self.home / ".config" / "Claude" / "claude-code-sessions" / "a" / "b"
+        for sid, title, starter in ((self.sid, "Orchestrator 4", None), ("b1", "Team lead B1: panel", self.sid),
+                                    ("c1", "Team lead C1: pages", self.sid), ("d1", "Team lead D1: tester", "x")):
+            if sid != self.sid:
+                self.lead(sid, title, [said(time.time())])
+            app.mkdir(parents=True, exist_ok=True)
+            (app / f"local_{sid}.json").write_text(json.dumps(
+                {"cliSessionId": sid, "sessionId": f"local_{sid}", "title": title, "createdAt": 1,
+                 "spawnedFrom": {"sessionId": f"local_{starter}"} if starter else None}))
+        self.gate("mcp__ccd_session_mgmt__detach_session", {"session_id": "local_c1"})
+        shown = self.ctl("sprint", "stand-down").stdout
+        self.assertIn("Team lead B1: panel (local_b1)", shown)
+        self.assertNotIn("local_c1", shown)
+        self.assertNotIn("local_d1", shown)
+        self.gate("mcp__ccd_session_mgmt__detach_session", {"session_id": "local_b1"})
+        self.assertNotIn("still wake", self.ctl("sprint", "stand-down").stdout)
+
     def test_a_waiting_standby_hides_no_working_lead(self):
         now = time.time()
         self.lead("lead1", "Team lead B1: panel", [said(now - 30, "tool_use")])

@@ -224,6 +224,11 @@ class History(Gov):
         self.addCleanup(setattr, book, "REPORT_MINUTES", book.REPORT_MINUTES)
         book.REPORT_MINUTES = 5  # the last recap of the fixture is 8 minutes old
         self.assertIn("no status", book.check(data))
+        for stands, count in ((True, self.assertNotIn), (False, self.assertIn)):  # a stand-down ends the duty
+            state = ledger.Ctx("o28")
+            state.session["sprint"] = {"stood_down": stands}
+            state.save()
+            count("no status", book.check(data))
         self.session("o28", "orchestrator 28", told(time.time(), "Build passed."))
         self.assertEqual("", book.check(data))
 

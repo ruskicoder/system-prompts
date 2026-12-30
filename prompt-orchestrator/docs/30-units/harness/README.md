@@ -90,7 +90,8 @@ Limits:
 
 The hooks only notice the context size. Past the rotation point the notice tells the session to write a
 handover file, start the next session with `start_session` and its own brief, detach the new session and
-keep the old chat. No call is denied, rewritten or checked for a rotation.
+keep the old chat. At handover, an orchestrator also detaches its own team leads, and `sprint stand-down`
+lists the sessions that are still linked. No call is denied, rewritten or checked for a rotation.
 
 The desktop app refuses a direct start on a turn that a message or an automated event started. The
 session then keeps working and starts the successor on the next message from the user.
