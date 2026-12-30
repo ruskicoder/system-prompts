@@ -31,6 +31,7 @@ an optional layer; a core-only install behaves as before.
   - `harnessctl.py` backs `/autosetup`: set the profile, cache usage-tool data, discover Codex models, re-render agents. `ci-install --rules` installs the rule job with only the rules the user picks.
   - `render.py` renders agents per tool; `install_harness.py` installs, records a manifest and uninstalls.
   - `gate.py` (PreToolUse) and `audit_gate.py` (Stop, SubagentStop) are the governance gates. `risk.py`, `rotation.py`, `intent.py` and `ledger.py` hold the logic (see Governance gates).
+  - `plan.py` keeps the plan of the day as slots in the ledger. `harnessctl.py plan` loads and changes the slots, and `book.py` puts the slots on the board, checks the slots at the turn end and shows the status.
 - `harness/skills/governance.md`: the rules behind the governance hooks, loaded on demand so the overlay stays within 160 lines.
 - `harness/skills/autosetup.md`: the `/autosetup` skill. Plans change and no local file names the plan, so hooks never detect it.
 - `harness/workflows/`: `pr-sweep` and `refactor-fanout`, started only when the user asks.
