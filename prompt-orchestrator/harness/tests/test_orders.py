@@ -92,6 +92,25 @@ class Orders(Gov):
         self.hook("orders.py", self.data("SessionStart", source="compact"), "show")
         self.assertIn("do the open ones", said())
 
+    def test_a_parallel_hook_does_not_bring_the_list_back(self):
+        """The app runs the prompt hooks at the same time. The mode hook read the session file first, and saved last."""
+        import io
+        import sys
+        from unittest import mock
+
+        import mode_hook
+        payload = json.dumps(self.data("UserPromptSubmit", prompt="go on"))
+        real = h.compute_mode
+
+        def meanwhile(*args, **more):
+            self.hook("orders.py", self.data("UserPromptSubmit", prompt="go on"), "show")
+            return real(*args, **more)
+        with mock.patch.object(h, "compute_mode", meanwhile), mock.patch.object(sys, "argv", ["mode_hook.py", "prompt"]), \
+                mock.patch.object(sys, "stdin", io.StringIO(payload)), mock.patch.object(sys, "stdout", io.StringIO()):
+            mode_hook.main()
+        self.assertTrue(h.load_session("s1")["orders"]["seen"])
+        self.assertTrue(h.load_session("s1")["last_mode"])
+
     def test_a_deadline_mark_needs_a_schedule_line(self):
         import book
         self.mark("deadline", "test it today")

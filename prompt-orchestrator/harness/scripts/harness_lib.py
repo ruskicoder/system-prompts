@@ -393,6 +393,14 @@ def save_session(session_id: str, data: dict) -> None:
     _prune_sessions()
 
 
+def update_session(session_id: str, changes: dict) -> None:
+    """Save single keys. The app runs hooks at the same time, so saving a whole copy read earlier would undo
+    what another hook noted in the meantime."""
+    if changes:
+        with lock(session_id):
+            save_session(session_id, {**load_session(session_id), **changes})
+
+
 def _prune_sessions(max_age_days: int = 7) -> None:
     folder = state_dir() / "sessions"
     cutoff = time.time() - max_age_days * 86400

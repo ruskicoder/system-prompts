@@ -51,7 +51,7 @@ def main() -> int:
     size = (data.get("context_window") or {}).get("context_window_size")
     if data.get("session_id") and isinstance(size, int) and session.get("window") != size:
         session["window"] = size  # prompt hooks get no window size; the gates read this one
-        h.save_session(data["session_id"], session)
+        h.update_session(data["session_id"], {"window": size})
     profile, _ = h.resolve_profile("claude", (data.get("workspace") or {}).get("current_dir"), session)
     mode = h.compute_mode(quota, profile["modes"])
     model = (data.get("model") or {}).get("display_name") or "?"

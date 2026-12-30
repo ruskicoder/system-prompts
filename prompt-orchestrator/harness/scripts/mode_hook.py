@@ -227,6 +227,7 @@ def main() -> int:
         return 0
     sid = data.get("session_id") or ""
     session = h.load_session(sid)
+    before = dict(session)
     prompt = data.get("prompt") or data.get("user_input") or ""
     out = []
 
@@ -262,7 +263,7 @@ def main() -> int:
 
     session["last_mode"] = mode["mode"]
     if sid:
-        h.save_session(sid, session)
+        h.update_session(sid, {k: v for k, v in session.items() if before.get(k) != v})
     if provider == "claude" and action == "prompt":
         try:
             out.append(sprint.on_prompt(sid, data, prompt))
